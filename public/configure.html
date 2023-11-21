@@ -486,14 +486,14 @@
             <tr><td>Voltage Scale:</td><td><input type="text" name="VoltageScale" id="VoltageScale" value="{{Configuration.VoltageScale}}" class="text ui-widget-content ui-corner-all"></td></tr>
             <tr><td>User Name:</td><td><input type="text" name="UserName" id="UserName" value="{{Configuration.UserName}}" class="text ui-widget-content ui-corner-all"></td></tr>
             <tr><td>Password:</td><td><input type="text" name="Password" id="Password" value="{{Configuration.Password}}" class="text ui-widget-content ui-corner-all"></td></tr>
-            <!--<tr><td>Hardware Version:</td><td><input type="text" name="HardwareVersion" id="HardwareVersion" value="{{HardwareVersion}}" class="text ui-widget-content ui-corner-all advanced"></td></tr>-->
-            <tr><td>MQTT Server:</td><td><input type="text" name="MqttServer" id="MqttServer" value="{{Configuration.MqttServer}}" class="text ui-widget-content ui-corner-all advanced"></td></tr>
-            <tr><td>MQTT Options (json):</td><td><input type="text" name="MqttOptions" id="MqttOptions" value="{{Configuration.MqttOptions}}" class="text ui-widget-content ui-corner-all advanced"></td></tr>
-            <tr><td>Text Number:</td><td><input type="text" name="Text" id="Text" value="{{Configuration.Text}}" class="text ui-widget-content ui-corner-all advanced"></td></tr>
-            <tr><td>Twilio Number:</td><td><input type="text" name="Twilio" id="Twilio" value="{{Configuration.Twilio}}" class="text ui-widget-content ui-corner-all advanced"></td></tr>
-            <tr><td>Twilio SID:</td><td><input type="text" name="TwilioSID" id="TwilioSID" value="{{Configuration.TwilioSID}}" class="text ui-widget-content ui-corner-all advanced"></td></tr>
-            <tr><td>Twilio Auth Token:</td><td><input type="text" name="TwilioAuthToken" id="TwilioAuthToken" value="{{Configuration.TwilioAuthToken}}" class="text ui-widget-content ui-corner-all advanced"></td></tr>
-            <tr><td>Backup Database:</td><td><input type="text" name="BackupDB" id="BackupDB" value="{{Configuration.BackupDB}}" class="text ui-widget-content ui-corner-all advanced"></td></tr>
+            <!--<tr><td>Hardware Version:</td><td><input type="text" name="HardwareVersion" id="HardwareVersion" value="{{HardwareVersion}}" class="text ui-widget-content ui-corner-all "></td></tr>-->
+            <tr><td>MQTT Server:</td><td><input type="text" name="MqttServer" id="MqttServer" value="{{Configuration.MqttServer}}" class="text ui-widget-content ui-corner-all "></td></tr>
+            <tr><td>MQTT Options (json):</td><td><input type="text" name="MqttOptions" id="MqttOptions" value="{{Configuration.MqttOptions}}" class="text ui-widget-content ui-corner-all "></td></tr>
+            <tr><td>Text Number:</td><td><input type="text" name="Text" id="Text" value="{{Configuration.Text}}" class="text ui-widget-content ui-corner-all "></td></tr>
+            <tr><td>Twilio Number:</td><td><input type="text" name="Twilio" id="Twilio" value="{{Configuration.Twilio}}" class="text ui-widget-content ui-corner-all "></td></tr>
+            <tr><td>Twilio SID:</td><td><input type="text" name="TwilioSID" id="TwilioSID" value="{{Configuration.TwilioSID}}" class="text ui-widget-content ui-corner-all "></td></tr>
+            <tr><td>Twilio Auth Token:</td><td><input type="text" name="TwilioAuthToken" id="TwilioAuthToken" value="{{Configuration.TwilioAuthToken}}" class="text ui-widget-content ui-corner-all "></td></tr>
+            <tr><td>Backup Database:</td><td><input type="text" name="BackupDB" id="BackupDB" value="{{Configuration.BackupDB}}" class="text ui-widget-content ui-corner-all "></td></tr>
             <tr><td>Database size:</td><td>{{DatabaseSize}}</td></tr>
             <tr><td>Database rows:</td><td>{{DatabaseRows}}</td></tr>
             <tr><td>Hardware version:</td><td>{{Configuration.HardwareVersion}}</td></tr>
@@ -635,7 +635,7 @@
             <td>
                 <select id="voltagechannel" >
                     {{#select VoltageChannel}}
-                        <option value='0'>V1-V3</option>
+                        <option value='0'>V3-V1</option>
                         <option value='2'>V2-V3</option>
                         <option value='3'>V1-V2</option>
                     {{/select}}
@@ -663,6 +663,7 @@
                         <option value='40'>40 Amp</option>
                         <option value='50'>50 Amp</option>
                         <option value='60'>60 Amp</option>
+                        <option value='63'>60 Amp</option>
                         <option value='100'>100 Amp</option>
                         <option value='200'>200 Amp</option>
                     {{/select}}
