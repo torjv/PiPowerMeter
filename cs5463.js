@@ -13,21 +13,21 @@ var Configuration = null;
 var CalculatedFrequencies = [];
 
 var InputPins = {
-    isr: 18         // Header 18 - GPIO5  (interrupt pin - connect to INT (20) on CS5463)
+    isr: 18         // Header 18 - GPIO5  (interrupt pin - connect to INT (20) on CS5463)( From drawing GPIO 25)
 };
 
 var OutputPins = {
-    channel0: 11,    // header 11 - GPIO0
-    channel1: 12,    // header 12 - GPIO1
-    channel2: 13,    // header 13 - GPIO2
-    channel3: 15,    // header 15 - GPIO3
-    board0: 16,      // header 16 - GPIO4
-    board1: 8,      // header 8 - TxD
-    board2: 5,      // header 5 - GPIO9
-    voltage0: 7,    // header 7  - GPIO7
-    voltage1: 10,    // header 10  - RxD
+    channel0: 11,    // header 11 - GPIO0 (From drawing GPIO 17)
+    channel1: 12,    // header 12 - GPIO1 (From drawing GPIO 18)
+    channel2: 13,    // header 13 - GPIO2 (From drawing GPIO 27)
+    channel3: 15,    // header 15 - GPIO3 (From drawing GPIO 22)
+    board0: 16,      // header 16 - GPIO4 (From drawing GPIO 23)
+    board1: 8,      // header 8 - TxD  (From drawing TXD GPIO 14 )
+    board2: 5,      // header 5 - GPIO9 (From drawing SCL GPIO 3)
+    voltage0: 7,    // header 7  - GPIO7 (From drawing GPIO 4)
+    voltage1: 10,    // header 10  - RxD (From drawing RXD GPIO15 )
     disable: 3,     // header 3  - SDA0   (8 and 9 have internal pull-up resistors, use 15, 16 if that causes a problem)
-    reset: 22        // header 22  - GPIO6
+    reset: 22        // header 22  - GPIO6 (From drawing GPIO 25)
 };
 
 var Registers = {
@@ -169,6 +169,45 @@ var resultFromBuffer = function (buffer, index) {
     return buffer.slice(offset, offset + 3);
 }
 
+// WIP - decoding error condition
+var checkStatus = function (statusRegister) {
+    const errorConditions = [];
+
+    if ((statusRegister & (1 << 17)) && (maskRegister & (1 << 17)) === 1) {
+      errorConditions.push("IOR Current Out of Range");
+    }
+  
+    if ((statusRegister & (1 << 16)) && (maskRegister & (1 << 16)) === 1) {
+      errorConditions.push("VOR Voltage Out of Range");
+    }
+  
+    if ((statusRegister & (1 << 14)) && (maskRegister & (1 << 14)) === 1) {
+      errorConditions.push("IROR IRMS Out of Range");
+    }
+  
+    if ((statusRegister & (1 << 13)) && (maskRegister & (1 << 13)) === 1) {
+      errorConditions.push("VROR VRMS Out of Range");
+    }
+  
+    if ((statusRegister & (1 << 12)) && (maskRegister & (1 << 12)) === 1) {
+      errorConditions.push("EOR Energy Out of Range");
+    }
+  
+    if ((statusRegister & (1 << 11)) && (maskRegister & (1 << 11)) === 1) {
+      errorConditions.push("IFault Current Fault");
+    }
+  
+    if ((statusRegister & (1 << 10)) && (maskRegister & (1 << 10)) === 1) {
+      errorConditions.push("VSAG Voltage Sag");
+    }
+  
+    if ((statusRegister & (1 << 2)) && (maskRegister & (1 << 2)) === 1) {
+      errorConditions.push("LSD Low Supply Detect");
+    }
+  
+    return errorConditions;
+  }
+
 var ResetIfNeeded = function () {
 
     var epsilon = read(Registers.Epsilon);
@@ -183,9 +222,10 @@ var ResetIfNeeded = function () {
     //   TOD, VOD, IOD, LSD 
     if ((status[0] & 0x03) || (status[1] & 0x7C) || (status[2] & 0x58)) {
         console.log('Resetting due to incorrect status: ' + status.toString('hex'));
+        //console.log('Resetting due to incorrect status: ' + checkStatus(status,Registers.InterruptMask));
         console.error('Resetting due to incorrect status: ' + status.toString('hex'));
         Reset();
-    }
+    }   
 
     else if (mode.toString('hex') != Mode) {
         console.log('Resetting due to incorrect Mode: ' + mode.toString('hex') + ' expected: ' + Mode);
@@ -301,7 +341,7 @@ var exports = {
             // set voltage channel
             cs5463.DigitalWrite(OutputPins.voltage0, (voltageChannel & 0x1));
             cs5463.DigitalWrite(OutputPins.voltage1, (voltageChannel & 0x2));
-
+          
             // enable
             cs5463.DigitalWrite(OutputPins.disable, 0);
         }
