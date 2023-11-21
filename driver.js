@@ -133,7 +133,8 @@ var loadConfiguration = function (callback) {
                 try {
                     mqtt = require('mqtt');
                     try {
-                        mqttOptions = JSON.parse(data.Configuration.MqttOptions);
+                        // mqttOptions = JSON.parse(data.Configuration.MqttOptions);
+                        mqttOptions = {};
                     } catch (err) {
                         console.log("Failed to parse MqttOptions: " + data.Configuration.MqttOptions + " - " + err);
                         mqttOptions = {};
