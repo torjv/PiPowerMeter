@@ -184,7 +184,7 @@ var draw = function (callback) {
         var costPerMonth = toCurrency(kwh * dollarsPerKWh * 24 * 30) + " / month";
 
         $('.header').text(results.DeviceName + " Power Meter: " + costPerMonth);
-
+        $('.usage').text("Total usage: " + parseFloat(kwh).toFixed(2) + " kwh");
 
         if (data.length == 0) {
             placeholder.append("<h2>No Data found</h2>");
