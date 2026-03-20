@@ -9,6 +9,52 @@ var dbLocked = false;
 var cachedConfig = null, strippedConfig = null;
 var backupTimer = null;
 
+// Retention policy: delete Readings older than this many days.
+var READINGS_RETENTION_DAYS = 30;
+
+// Delete readings older than READINGS_RETENTION_DAYS in batches to avoid
+// locking the database for too long. Calls callback(err) when done.
+var pruneOldReadings = function (callback) {
+    var cutoff = Math.floor(Date.now() / 1000) - (READINGS_RETENTION_DAYS * 24 * 60 * 60);
+    var batchSize = 10000;
+
+    var deleteBatch = function () {
+        var sql = 'DELETE FROM Readings WHERE id IN (SELECT id FROM Readings WHERE Timestamp < ' + cutoff + ' LIMIT ' + batchSize + ');';
+        powerDb.run(sql, function (err) {
+            if (err) {
+                console.error('pruneOldReadings error: ' + err);
+                if (callback) callback(err);
+            } else if (this.changes > 0) {
+                console.log('pruneOldReadings: deleted ' + this.changes + ' rows older than ' + READINGS_RETENTION_DAYS + ' days');
+                // Yield briefly between batches so other DB operations can proceed
+                setTimeout(deleteBatch, 500);
+            } else {
+                console.log('pruneOldReadings: done');
+                if (callback) callback(null);
+            }
+        });
+    };
+
+    console.log('pruneOldReadings: starting (cutoff=' + new Date(cutoff * 1000).toISOString() + ')');
+    deleteBatch();
+};
+
+// Schedule daily pruning. Runs immediately once, then every 24 hours.
+var schedulePruning = function () {
+    pruneOldReadings(function (err) {
+        if (!err) {
+            // After initial prune completes, VACUUM to reclaim disk space
+            console.log('pruneOldReadings: running VACUUM to reclaim space');
+            powerDb.run('VACUUM;', function (vacErr) {
+                if (vacErr) console.error('VACUUM error: ' + vacErr);
+                else console.log('VACUUM complete');
+            });
+        }
+        // Schedule next run in 24 hours regardless of error
+        setTimeout(schedulePruning, 1000 * 60 * 60 * 24);
+    });
+};
+
 var scheduleBackup = function(backupPath) {
     if (backupTimer != null)
         clearTimeout(backupTimer);
@@ -155,6 +201,9 @@ var powerDb = new sqlite3.Database(databaseFile, function (err) {
 
                             console.log('Readings table ready');
                             TableStates.Readings = true;
+
+                            // Start the daily pruning cycle (deletes readings older than READINGS_RETENTION_DAYS)
+                            schedulePruning();
                             //db.runSql("create index if not exists Readings_CircuitId_idx on Readings(CircuitId);", null, true);
                             db.runSql("create index if not exists Readings_Timestamp_CircuitId_P_idx on Readings(Timestamp, CircuitId, P);", null, true);
                             db.runSql("create index if not exists Readings_CircuitId_Timestamp_P_idx on Readings(CircuitId, Timestamp, P);", null, true);
@@ -987,6 +1036,10 @@ var db =
                 }, true);
             }
         }, true);
+    },
+    invalidateCache: function () {
+        cachedConfig = null;
+        strippedConfig = null;
     }
 };
 

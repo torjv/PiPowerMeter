@@ -169,65 +169,96 @@ var resultFromBuffer = function (buffer, index) {
     return buffer.slice(offset, offset + 3);
 }
 
-// WIP - decoding error condition
-var checkStatus = function (statusRegister) {
-    const errorConditions = [];
+// Decode CS5463 status register bytes into human-readable fault flags.
+// status is a 3-byte Buffer from read(Registers.Status).
+var decodeStatus = function (status) {
+    var flags = [];
+    // Byte 0 (MSB)
+    if (status[0] & 0x02) flags.push('IOR(current-out-of-range)');
+    if (status[0] & 0x01) flags.push('VOR(voltage-out-of-range)');
+    // Byte 1
+    if (status[1] & 0x40) flags.push('IROR(irms-out-of-range)');
+    if (status[1] & 0x20) flags.push('VROR(vrms-out-of-range)');
+    if (status[1] & 0x10) flags.push('EOR(energy-out-of-range)');
+    if (status[1] & 0x08) flags.push('IFAULT(current-fault)');
+    if (status[1] & 0x04) flags.push('VSAG(voltage-sag)');
+    if (status[1] & 0x80) flags.push('DRDY(data-ready)');
+    // Byte 2 (LSB)
+    if (status[2] & 0x40) flags.push('TOD(temp-modulator-oscillation)');
+    if (status[2] & 0x10) flags.push('VOD(voltage-modulator-oscillation)');
+    if (status[2] & 0x08) flags.push('IOD(current-modulator-oscillation)');
+    if (status[2] & 0x04) flags.push('LSD(low-supply-detect)');
+    if (!(status[2] & 0x01)) flags.push('IC-INVALID(bad-spi-command)');
+    return flags.length > 0 ? flags.join(', ') : 'OK';
+};
 
-    if ((statusRegister & (1 << 17)) && (maskRegister & (1 << 17)) === 1) {
-      errorConditions.push("IOR Current Out of Range");
-    }
-  
-    if ((statusRegister & (1 << 16)) && (maskRegister & (1 << 16)) === 1) {
-      errorConditions.push("VOR Voltage Out of Range");
-    }
-  
-    if ((statusRegister & (1 << 14)) && (maskRegister & (1 << 14)) === 1) {
-      errorConditions.push("IROR IRMS Out of Range");
-    }
-  
-    if ((statusRegister & (1 << 13)) && (maskRegister & (1 << 13)) === 1) {
-      errorConditions.push("VROR VRMS Out of Range");
-    }
-  
-    if ((statusRegister & (1 << 12)) && (maskRegister & (1 << 12)) === 1) {
-      errorConditions.push("EOR Energy Out of Range");
-    }
-  
-    if ((statusRegister & (1 << 11)) && (maskRegister & (1 << 11)) === 1) {
-      errorConditions.push("IFault Current Fault");
-    }
-  
-    if ((statusRegister & (1 << 10)) && (maskRegister & (1 << 10)) === 1) {
-      errorConditions.push("VSAG Voltage Sag");
-    }
-  
-    if ((statusRegister & (1 << 2)) && (maskRegister & (1 << 2)) === 1) {
-      errorConditions.push("LSD Low Supply Detect");
-    }
-  
-    return errorConditions;
-  }
+// Track the currently selected circuit context for diagnostic logging.
+var _currentCircuit = { board: -1, currentChannel: -1, voltageChannel: -1 };
+
+// Fault bits that are modulator-oscillation related (IOD, VOD, TOD).
+// Per the datasheet these may be triggered by brief voltage spikes and
+// should not immediately cause a hard reset. We clear the status and
+// check again before escalating.
+var MOD_OSC_BITS = 0x58; // byte 2: bit6=TOD, bit4=VOD, bit3=IOD
 
 var ResetIfNeeded = function () {
 
-    var epsilon = read(Registers.Epsilon);
     var mode = read(Registers.Mode);
     var config = read(Registers.Config);
     var status = read(Registers.Status);
     var cycleCount = read(Registers.CycleCount);
 
-    // Check status of:
-    //   IOR and VOR
-    //   IROR, VROR, EOR, IFAULT, VSAG
-    //   TOD, VOD, IOD, LSD 
-    if ((status[0] & 0x03) || (status[1] & 0x7C) || (status[2] & 0x58)) {
-        console.log('Resetting due to incorrect status: ' + status.toString('hex'));
-        //console.log('Resetting due to incorrect status: ' + checkStatus(status,Registers.InterruptMask));
-        console.error('Resetting due to incorrect status: ' + status.toString('hex'));
-        Reset();
-    }   
+    var ctx = function () {
+        return 'board=' + _currentCircuit.board + ' iCh=' + _currentCircuit.currentChannel + ' vCh=' + _currentCircuit.voltageChannel;
+    };
 
-    else if (mode.toString('hex') != Mode) {
+    // Hard fault bits: IOR, VOR, IROR, VROR, EOR, IFAULT, VSAG, LSD
+    // These are unambiguous errors that warrant a full reset.
+    var hardFaultByte0 = status[0] & 0x03;
+    var hardFaultByte1 = status[1] & 0x7C;
+    var hardFaultByte2 = status[2] & 0x04; // LSD only (not mod-osc bits)
+
+    // Modulator oscillation bits: IOD, VOD, TOD (byte 2 bits 3,4,6).
+    // The datasheet notes these may be 'falsely' triggered by brief power-line
+    // spikes. Strategy: clear the status once and re-read. If they persist,
+    // escalate to a full hard reset.
+    var modOscByte2 = status[2] & MOD_OSC_BITS;
+
+    if (hardFaultByte0 || hardFaultByte1 || hardFaultByte2) {
+        var decoded = decodeStatus(status);
+        console.log('Hard fault in status: ' + status.toString('hex') + ' [' + decoded + '] @ ' + ctx());
+        console.error('Hard fault in status: ' + status.toString('hex') + ' [' + decoded + '] @ ' + ctx());
+        DumpRegisters();
+        Reset();
+        return;
+    }
+
+    if (modOscByte2) {
+        var decoded = decodeStatus(status);
+        console.log('Modulator oscillation in status: ' + status.toString('hex') + ' [' + decoded + '] @ ' + ctx() + ' -- clearing and rechecking');
+
+        // Clear all status bits (write 1 to each bit to reset it).
+        // Status register is address 15 (0x0F); write command = 0x40 + (15 << 1) = 0x5E.
+        write('5EFFFFFF', 'clear status after mod-osc');
+
+        // Re-read status to check if the condition persists
+        var status2 = read(Registers.Status);
+        var modOsc2 = status2[2] & MOD_OSC_BITS;
+        var hardFault2 = (status2[0] & 0x03) || (status2[1] & 0x7C) || (status2[2] & 0x04);
+
+        if (modOsc2 || hardFault2) {
+            var decoded2 = decodeStatus(status2);
+            console.log('Modulator oscillation persists after clear: ' + status2.toString('hex') + ' [' + decoded2 + '] @ ' + ctx() + ' -- full reset');
+            console.error('Modulator oscillation persists: ' + status2.toString('hex') + ' [' + decoded2 + '] @ ' + ctx());
+            DumpRegisters();
+            Reset();
+        } else {
+            console.log('Modulator oscillation cleared (was a transient spike) @ ' + ctx());
+        }
+        return;
+    }
+
+    if (mode.toString('hex') != Mode) {
         console.log('Resetting due to incorrect Mode: ' + mode.toString('hex') + ' expected: ' + Mode);
         Reset();
     }
@@ -238,10 +269,6 @@ var ResetIfNeeded = function () {
     else if (parseInt('0x' + cycleCount.toString('hex')) != GetCycleCount()) {
         console.log('Resetting due to incorrect CycleCount: ' + parseInt('0x' + cycleCount.toString('hex')) + ' expected: ' + GetCycleCount());
         Reset();
-    }
-    else {
-        //Reset();
-        //console.log('Reset not needed:' + epsilon.toString('hex') + " " + mode.toString('hex') + " " + config.toString('hex'));
     }
 }
 
@@ -344,6 +371,15 @@ var exports = {
           
             // enable
             cs5463.DigitalWrite(OutputPins.disable, 0);
+
+            // record context for diagnostic logging
+            _currentCircuit = { board: board, currentChannel: currentChannel, voltageChannel: voltageChannel };
+
+            // Allow multiplexer and CS5463 input to settle before measurement.
+            // The sigma-delta modulator needs a few ms to track the new input signal;
+            // without this delay the first conversion after a mux switch may produce
+            // a spurious IOD (current modulator oscillation) fault.
+            sleep(5);
         }
     },
     ReadPower: function (iFactor, vFactor) {

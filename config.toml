@@ -1,0 +1,248 @@
+[Configuration]
+DeviceName = ""  # Empty string in the JSON
+SampleTime = "1"
+Port = "3000"
+Price = "0.1"
+VoltageScale = "368"
+UserName = ""  # Empty string in the JSON
+Password = ""  # Empty string in the JSON
+MqttServer = "http://192.168.2.10:1883"
+MqttOptions = ""  # Empty string in the JSON
+Text = ""  # Empty string in the JSON
+Twilio = ""  # Empty string in the JSON
+TwilioSID = ""  # Empty string in the JSON
+TwilioAuthToken = ""  # Empty string in the JSON
+BackupDB = ""  # Empty string in the JSON
+Region = "nn-NO"
+HardwareVersion = "1.0"
+DriverVersion = "CS5463 v1.0"
+
+[[Probes]]
+Name = "SCT-006"
+Factor = "40"
+
+[[Probes]]
+Name = "SCT-010"
+Factor = "150"
+
+[[Probes]]
+Name = "SCT-013"
+Factor = "100"
+
+[[Probes]]
+Name = "SCT-016"
+Factor = "150"
+
+[[Probes]]
+Name = "SCT-019"
+Factor = "300"
+
+[[Circuits]]
+id = 1
+Name = "Platetopp"
+Description = ""  # Empty string in the JSON
+Enabled = 1  # 1 represents true in this context
+IsMain = 0  # 0 represents false in this context
+
+  [[Circuits.Probes]]
+  id = 1
+  Type = "SCT-013"
+  Board = 0
+  CurrentChannel = 15
+  VoltageChannel = 3
+  Breaker = 20
+  Alert = ""  # Empty string in the JSON
+  SourceType = 1
+
+[[Circuits]]
+id = 2
+Name = "Stue"
+Description = ""  # Empty string in the JSON
+Enabled = 1
+IsMain = 0
+
+  [[Circuits.Probes]]
+  id = 2
+  Type = "SCT-013"
+  Board = 0
+  CurrentChannel = 1
+  VoltageChannel = 0
+  Breaker = 16
+  Alert = ""  # Empty string in the JSON
+  SourceType = 1
+
+[[Circuits]]
+id = 3
+Name = "Kjøkken - Forbruk"
+Description = ""  # Empty string in the JSON
+Enabled = 1
+IsMain = 0
+
+  [[Circuits.Probes]]
+  id = 3
+  Type = "SCT-013"
+  Board = 0
+  CurrentChannel = 2
+  VoltageChannel = 2
+  Breaker = 15
+  Alert = ""  # Empty string in the JSON
+  SourceType = 1
+
+[[Circuits]]
+id = 4
+Name = "Varmtvannsbereder"
+Description = ""  # Empty string in the JSON
+Enabled = 1
+IsMain = 0
+
+  [[Circuits.Probes]]
+  id = 4
+  Type = "SCT-013"
+  Board = 0
+  CurrentChannel = 3
+  VoltageChannel = 3
+  Breaker = 10
+  Alert = ""  # Empty string in the JSON
+  SourceType = 1
+
+[[Circuits]]
+id = 5
+Name = "Vaskerom,Entreè"
+Description = ""  # Empty string in the JSON
+Enabled = 1
+IsMain = 0
+
+  [[Circuits.Probes]]
+  id = 5
+  Type = "SCT-013"
+  Board = 0
+  CurrentChannel = 4
+  VoltageChannel = 0
+  Breaker = 15
+  Alert = ""  # Empty string in the JSON
+  SourceType = 1
+
+[[Circuits]]
+id = 6
+Name = "Komfyr"
+Description = ""  # Empty string in the JSON
+Enabled = 1
+IsMain = 0
+
+  [[Circuits.Probes]]
+  id = 6
+  Type = "SCT-013"
+  Board = 0
+  CurrentChannel = 5
+  VoltageChannel = 2
+  Breaker = 16
+  Alert = ""  # Empty string in the JSON
+  SourceType = 1
+
+[[Circuits]]
+id = 7
+Name = "Bad"
+Description = ""  # Empty string in the JSON
+Enabled = 1
+IsMain = 0
+
+  [[Circuits.Probes]]
+  id = 7
+  Type = "SCT-013"
+  Board = 0
+  CurrentChannel = 6
+  VoltageChannel = 3
+  Breaker = 10
+  Alert = ""  # Empty string in the JSON
+  SourceType = 1
+
+[[Circuits]]
+id = 8
+Name = "Soverom 1&2,Gang,Kontor"
+Description = ""  # Empty string in the JSON
+Enabled = 1
+IsMain = 0
+
+  [[Circuits.Probes]]
+  id = 8
+  Type = "SCT-013"
+  Board = 0
+  CurrentChannel = 7
+  VoltageChannel = 0
+  Breaker = 16
+  Alert = ""  # Empty string in the JSON
+  SourceType = 1
+
+[[Circuits]]
+id = 9
+Name = "Terrasse,kjeller"
+Description = ""  # Empty string in the JSON
+Enabled = 1
+IsMain = 0
+
+  [[Circuits.Probes]]
+  id = 9
+  Type = "SCT-013"
+  Board = 0
+  CurrentChannel = 8
+  VoltageChannel = 3
+  Breaker = 16
+  Alert = ""  # Empty string in the JSON
+  SourceType = 1
+
+[[Circuits]]
+id = 10
+Name = "Varmepumpe"
+Description = ""  # Empty string in the JSON
+Enabled = 1
+IsMain = 0
+
+  [[Circuits.Probes]]
+  id = 10
+  Type = "SCT-013"
+  Board = 0
+  CurrentChannel = 9
+  VoltageChannel = 0
+  Breaker = 16
+  Alert = ""  # Empty string in the JSON
+  SourceType = 1
+
+[[Circuits]]
+id = 11
+Name = "Kjøkken - Oppvask,Ventilator,Kjøleskap"
+Description = ""  # Empty string in the JSON
+Enabled = 1
+IsMain = 0
+
+  [[Circuits.Probes]]
+  id = 11
+  Type = "SCT-013"
+  Board = 0
+  CurrentChannel = 10
+  VoltageChannel = 2
+  Breaker = 15
+  Alert = ""  # Empty string in the JSON
+  SourceType = 1
+
+[[Circuits]]
+id = 12
+Name = "Elbillader"
+Description = ""  # Empty string in the JSON
+Enabled = 1
+IsMain = 0
+
+  [[Circuits.Probes]]
+  id = 12
+  Type = "SCT-013"
+  Board = 0
+  CurrentChannel = 11
+  VoltageChannel = 3
+  Breaker = 15
+  Alert = ""  # Empty string in the JSON
+  SourceType = 1
+
+# Additional Information (not part of the configuration structure)
+DatabaseRows = "23,823,959"
+Uptime = "5 months"
+DatabaseSize = "2,831,998,976"
+Frequency = "50.01 Hz"

@@ -13,75 +13,75 @@ var mqtt = null, mqttClient = null, mqttConnected = false;
 
 // load currently installed software version and check for updates every hour
 var exec = require('child_process').exec, softwareVersion = null;
-(function checkForUpdates() {
-    try {
-        exec("git log -1 --format='%H %ad'", function (error, stdout, stderr) {
-            if (error)
-                console.error('unable to fetch installed software version: ' + error);
-            else {
-                try {
-                    var pos = stdout.trim().indexOf(" ");
-                    var currentSha = stdout.trim().substring(0, pos);
-                    var currentDate = (new Date(stdout.trim().substring(pos))).toISOString();
+// (function checkForUpdates() {
+//     try {
+//         exec("git log -1 --format='%H %ad'", function (error, stdout, stderr) {
+//             if (error)
+//                 console.error('unable to fetch installed software version: ' + error);
+//             else {
+//                 try {
+//                     var pos = stdout.trim().indexOf(" ");
+//                     var currentSha = stdout.trim().substring(0, pos);
+//                     var currentDate = (new Date(stdout.trim().substring(pos))).toISOString();
 
-                    console.log('currentSha: ' + currentSha);
-                    console.log('currentDate: ' + currentDate);
+//                     console.log('currentSha: ' + currentSha);
+//                     console.log('currentDate: ' + currentDate);
 
-                    var obj = { Installed: { Sha: currentSha, Timestamp: currentDate } };
+//                     var obj = { Installed: { Sha: currentSha, Timestamp: currentDate } };
 
-                    // get latest commit from github
-                    exec("curl https://api.github.com/repos/crjens/pipowermeter/git/refs/heads/master", function (error, stdout, stderr) {
-                        if (error)
-                            console.error('unable to fetch latest commit from github: ' + error);
-                        else {
-                            try {
-                                var json = JSON.parse(stdout.trim());
-                                var latestSha = json.object.sha;
-                                console.log('latest software version: ' + latestSha);
+//                     // get latest commit from github
+//                     exec("curl https://api.github.com/repos/torjv/pipowermeter/git/refs/heads/master", function (error, stdout, stderr) {
+//                         if (error)
+//                             console.error('unable to fetch latest commit from github: ' + error);
+//                         else {
+//                             try {
+//                                 var json = JSON.parse(stdout.trim());
+//                                 var latestSha = json.object.sha;
+//                                 console.log('latest software version: ' + latestSha);
 
-                                if (currentSha == latestSha) {
-                                    console.log('software is up to date - will periodically check for updates');
-                                    obj.Latest = { Sha: currentSha, Timestamp: currentDate };
-                                    obj.UpdateRequired = false;
-                                    softwareVersion = obj;
-                                } else {
+//                                 if (currentSha == latestSha) {
+//                                     console.log('software is up to date - will periodically check for updates');
+//                                     obj.Latest = { Sha: currentSha, Timestamp: currentDate };
+//                                     obj.UpdateRequired = false;
+//                                     softwareVersion = obj;
+//                                 } else {
 
-                                    // load actual commit to get date
-                                    exec("curl " + json.object.url, function (error, stdout, stderr) {
-                                        if (error)
-                                            console.error('unable to fetch commit ' + latestSha + ' from github: ' + error);
-                                        else {
-                                            try {
-                                                var json = JSON.parse(stdout.trim());
+//                                     // load actual commit to get date
+//                                     exec("curl " + json.object.url, function (error, stdout, stderr) {
+//                                         if (error)
+//                                             console.error('unable to fetch commit ' + latestSha + ' from github: ' + error);
+//                                         else {
+//                                             try {
+//                                                 var json = JSON.parse(stdout.trim());
 
-                                                console.log('latest software date: ' + json.author.date);
+//                                                 console.log('latest software date: ' + json.author.date);
 
-                                                obj.Latest = { Sha: json.sha, Timestamp: json.author.date };
-                                                obj.UpdateRequired = true;
-                                            } catch (err) {
-                                                console.error("Error checking for updates during latest commit proceesing: " + err);
-                                            }
-                                        }
-                                        softwareVersion = obj;
-                                    });
-                                }
-                            } catch (err) {
-                                console.error("Error checking for updates during latest commit processing: " + err);
-                            }
+//                                                 obj.Latest = { Sha: json.sha, Timestamp: json.author.date };
+//                                                 obj.UpdateRequired = true;
+//                                             } catch (err) {
+//                                                 console.error("Error checking for updates during latest commit proceesing: " + err);
+//                                             }
+//                                         }
+//                                         softwareVersion = obj;
+//                                     });
+//                                 }
+//                             } catch (err) {
+//                                 console.error("Error checking for updates during latest commit processing: " + err);
+//                             }
 
-                        }
-                    });
-                } catch (err) {
-                    console.error("Error checking for updates during git log processing: " + err);
-                }
-            }
-        });
-    } catch (err) {
-        console.error("Error checking for updates: " + err);
-    }
+//                         }
+//                     });
+//                 } catch (err) {
+//                     console.error("Error checking for updates during git log processing: " + err);
+//                 }
+//             }
+//         });
+//     } catch (err) {
+//         console.error("Error checking for updates: " + err);
+//     }
 
-    setTimeout(checkForUpdates, 1000 * 60 * 60);
-})();
+//     setTimeout(checkForUpdates, 1000 * 60 * 60);
+// })();
 
 
 var FindProbeFactor = function (probeId) {
@@ -316,6 +316,15 @@ var GetProbeAlertThreshold = function (probe) {
 
     return Number(probe.Alert.substring(index + 1));
 }
+//Get Probe VoltageChannel to display.
+var GetProbeVoltageChannel = function (probe) {          
+    if (probe == null || probe.VoltageChannel == null )
+        return -1;
+
+    return probe.VoltageChannel;
+}
+
+
 
 // create reader process
 var reader = require('child_process').fork(__dirname + '/reader.js');
@@ -629,7 +638,7 @@ var exports = {
 
             if (ckt.Samples != null && ckt.Samples.length > 0) {
 
-                var w = [], a = [], v = [], q = [], pf = [], l = [], ts = [], probe = [], breaker = [], f = [];
+                var w = [], a = [], v = [], q = [], pf = [], l = [], ts = [], probe = [], breaker = [], f = [], vc = [];
                 for (var p = 0; p < ckt.Probes.length; p++) {
                     w.push(Number(ckt.Samples[p].pAve));
                     a.push(Number(ckt.Samples[p].iRms));
@@ -641,6 +650,10 @@ var exports = {
                     l.push(Number(ckt.Samples[p].iRms / ckt.Probes[p].Breaker));
                     ts.push(ckt.Samples[p].ts);
                     f.push(Number(ckt.Samples[p].CalculatedFrequency));
+                    
+                    const voltageLines = {0:"L1-L3",1:"N/A",2:"L2-L3",3:"L1-L2"};
+                    vc.push(voltageLines[ckt.Probes[p].VoltageChannel]);
+                    console.log(voltageLines[ckt.Probes[p].VoltageChannel]);
                 }
 
                 if (ckt.Probes.length > 1) {
@@ -663,6 +676,7 @@ var exports = {
                     timestamp: ts,
                     f: f,
                     load: l,
+                    vc: vc,
                     region: region
                 });
             }
@@ -817,6 +831,9 @@ var exports = {
     },
     Start: function () {
         Start();
+    },
+    ReloadConfig: function (callback) {
+        loadConfiguration(callback);
     }
 };
 

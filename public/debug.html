@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>PiPowerMeter Debug</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: monospace; font-size: 13px; background: #1a1a2e; color: #e0e0e0; padding: 10px; }
+        h1 { color: #00d4ff; font-size: 16px; margin-bottom: 8px; }
+        h2 { color: #00d4ff; font-size: 14px; margin: 12px 0 6px 0; border-bottom: 1px solid #333; padding-bottom: 3px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+        .panel { background: #16213e; border: 1px solid #333; border-radius: 4px; padding: 8px; overflow-x: auto; }
+        .panel.full { grid-column: 1 / -1; }
+        table { border-collapse: collapse; width: 100%; font-size: 12px; }
+        th, td { padding: 3px 6px; text-align: left; border: 1px solid #333; white-space: nowrap; }
+        th { background: #0f3460; color: #00d4ff; position: sticky; top: 0; }
+        .warn { background: #5c3a1e; color: #ffb347; }
+        .err { background: #5c1e1e; color: #ff6b6b; }
+        .ok { background: #1e5c2e; color: #6bff8e; }
+        .zero { background: #3a3a1e; color: #d4d46b; }
+        .best { background: #1e4c5c; color: #6bdfff; font-weight: bold; }
+        .info-row td { padding: 2px 8px; }
+        .info-row td:first-child { color: #888; width: 180px; }
+        pre { white-space: pre-wrap; word-wrap: break-word; font-size: 11px; max-height: 400px; overflow-y: auto; background: #0d1117; padding: 6px; border-radius: 3px; }
+        .btn { background: #0f3460; color: #00d4ff; border: 1px solid #00d4ff; padding: 4px 12px; cursor: pointer; border-radius: 3px; font-family: monospace; font-size: 12px; margin-right: 6px; margin-bottom: 4px; }
+        .btn:hover { background: #00d4ff; color: #0f3460; }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .btn.danger { border-color: #ff6b6b; color: #ff6b6b; }
+        .btn.danger:hover { background: #ff6b6b; color: #1a1a2e; }
+        .btn.success { border-color: #6bff8e; color: #6bff8e; }
+        .btn.success:hover { background: #6bff8e; color: #1a1a2e; }
+        .status-bar { display: flex; gap: 15px; margin-bottom: 8px; flex-wrap: wrap; }
+        .status-item { padding: 3px 8px; border-radius: 3px; }
+        #autoRefresh { vertical-align: middle; }
+        .legend { font-size: 11px; color: #888; margin-top: 4px; }
+        .pf-bar { display: inline-block; height: 10px; border-radius: 2px; vertical-align: middle; }
+        .cal-progress { background: #0d1117; padding: 8px; border-radius: 3px; margin: 8px 0; font-size: 12px; }
+        .cal-progress .step { padding: 2px 0; }
+        .cal-progress .step.active { color: #00d4ff; }
+        .cal-progress .step.done { color: #6bff8e; }
+        .cal-progress .step.error { color: #ff6b6b; }
+        .phase-labels { font-size: 11px; color: #888; }
+    </style>
+</head>
+<body>
+    <h1>PiPowerMeter Debug Console</h1>
+    <div class="status-bar" id="statusBar"></div>
+    <div style="margin-bottom: 10px;">
+        <button class="btn" onclick="refresh()">Refresh Now</button>
+        <label><input type="checkbox" id="autoRefresh" checked> Auto-refresh (3s)</label>
+        <button class="btn" onclick="fetchLog()">Fetch Log</button>
+        <button class="btn danger" id="calBtn" onclick="startCalibration()">Calibrate All VoltageChannels</button>
+    </div>
+
+    <div class="grid">
+        <div class="panel full">
+            <h2>Circuit Readings &amp; Diagnostics</h2>
+            <table id="readingsTable">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" id="calSelectAll" checked title="Select all for calibration"></th>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>En</th>
+                        <th>VCh</th>
+                        <th>Phase</th>
+                        <th>V (rms)</th>
+                        <th>I (rms)</th>
+                        <th>P (W)</th>
+                        <th>Q (VAR)</th>
+                        <th>PF</th>
+                        <th>PF Bar</th>
+                        <th>Hz</th>
+                        <th>Breaker</th>
+                        <th>Load%</th>
+                        <th>SourceType</th>
+                        <th>Diagnosis</th>
+                        <th>Age (s)</th>
+                    </tr>
+                </thead>
+                <tbody id="readingsBody"></tbody>
+            </table>
+            <div class="legend">
+                PF diagnosis: |PF| > 0.85 = OK (green), 0.5-0.85 = suspect (yellow), &lt; 0.5 = wrong VoltageChannel (red), I=0+P=0 = clamped or idle (grey)
+            </div>
+        </div>
+
+        <div class="panel full" id="calPanel" style="display:none;">
+            <h2>Calibration Sweep</h2>
+            <div class="phase-labels">Valid channels: 0 = L1-L3, 2 = L2-L3, 3 = L1-L2 (channel 1 = N/A, never used)</div>
+            <div class="cal-progress" id="calProgress"></div>
+            <div id="calResults"></div>
+            <div id="calActions" style="margin-top:8px;"></div>
+        </div>
+
+        <div class="panel">
+            <h2>System Info</h2>
+            <table id="sysInfo"></table>
+        </div>
+
+        <div class="panel">
+            <h2>Probe Config (DB)</h2>
+            <table id="probeTable">
+                <thead>
+                    <tr><th>ProbeID</th><th>Type</th><th>Board</th><th>CCh</th><th>VCh</th><th>Breaker</th><th>SourceType</th><th>Alert</th></tr>
+                </thead>
+                <tbody id="probeBody"></tbody>
+            </table>
+        </div>
+
+        <div class="panel full" id="logPanel" style="display:none;">
+            <h2>Server Log (nodejs.err.log)</h2>
+            <pre id="logContent">Click "Fetch Log" to load...</pre>
+        </div>
+    </div>
+
+    <script>
+        var config = null;
+        var timer = null;
+        var calibrating = false;
+        var VALID_CHANNELS = [0, 2, 3];
+        var CHANNEL_LABELS = {0: 'L1-L3', 1: 'N/A', 2: 'L2-L3', 3: 'L1-L2'};
+
+        // ==================== REFRESH / DISPLAY ====================
+
+        function refresh() {
+            if (calibrating) return; // don't interfere during calibration
+            Promise.all([
+                fetch('/instant').then(function(r) { return r.json(); }),
+                fetch('/config').then(function(r) { return r.json(); })
+            ]).then(function(results) {
+                var instant = results[0];
+                config = results[1];
+                renderReadings(instant, config);
+                renderSysInfo(config);
+                renderProbes(config);
+            }).catch(function(e) {
+                document.getElementById('statusBar').innerHTML =
+                    '<div class="status-item err">Fetch error: ' + e.message + '</div>';
+            });
+        }
+
+        function renderReadings(instant, cfg) {
+            var now = new Date();
+            var tbody = document.getElementById('readingsBody');
+            var html = '';
+            var probeLookup = {};
+            cfg.Circuits.forEach(function(c) {
+                if (c.Probes && c.Probes.length > 0) probeLookup[c.id] = c.Probes[0];
+            });
+            var statusCounts = { ok: 0, warn: 0, err: 0, zero: 0, total: 0 };
+
+            // Preserve checkbox state across re-renders
+            var prevChecked = {};
+            var hadPrev = false;
+            document.querySelectorAll('.cal-check').forEach(function(cb) {
+                hadPrev = true;
+                prevChecked[cb.dataset.circuitId] = cb.checked;
+            });
+
+            instant.Readings.forEach(function(r) {
+                var probe = probeLookup[r.id] || {};
+                var w = r.watts[0] || 0;
+                var amp = r.amps[0] || 0;
+                var pf = r.pf[0] || 0;
+                var q = r.q[0] || 0;
+                var v = r.volts[0] || 0;
+                var f = r.f[0] || 0;
+                var ts = r.timestamp[0] ? new Date(r.timestamp[0]) : null;
+                var ageSec = ts ? Math.round((now - ts) / 1000) : '?';
+                var sourceType = probe.SourceType !== undefined ? probe.SourceType : '?';
+                var vch = probe.VoltageChannel !== undefined ? probe.VoltageChannel : '?';
+
+                var diag = '', rowClass = '';
+                if (amp === 0 && w === 0) {
+                    diag = sourceType === 1 ? 'Zero (clamped? or idle)' : 'Zero (idle)';
+                    rowClass = 'zero';
+                    statusCounts.zero++;
+                } else if (Math.abs(pf) < 0.5) {
+                    diag = 'BAD PF - wrong VoltageChannel?';
+                    rowClass = 'err';
+                    statusCounts.err++;
+                } else if (Math.abs(pf) < 0.85) {
+                    diag = 'Low PF - check VoltageChannel';
+                    rowClass = 'warn';
+                    statusCounts.warn++;
+                } else {
+                    diag = 'OK';
+                    rowClass = 'ok';
+                    statusCounts.ok++;
+                }
+                statusCounts.total++;
+
+                var pfWidth = Math.round(Math.abs(pf) * 100);
+                var pfColor = rowClass === 'ok' ? '#6bff8e' : rowClass === 'warn' ? '#ffb347' : rowClass === 'err' ? '#ff6b6b' : '#666';
+
+                var isChecked = hadPrev ? (prevChecked[r.id] !== false) : true;
+                html += '<tr class="' + rowClass + '">';
+                html += '<td><input type="checkbox" class="cal-check" data-circuit-id="' + r.id + '"' + (isChecked ? ' checked' : '') + '></td>';
+                html += '<td>' + r.id + '</td>';
+                html += '<td>' + r.name + '</td>';
+                html += '<td>' + (r.enabled ? 'Y' : 'N') + '</td>';
+                html += '<td>' + vch + '</td>';
+                html += '<td>' + (r.vc[0] || '') + '</td>';
+                html += '<td>' + v.toFixed(1) + '</td>';
+                html += '<td>' + amp.toFixed(3) + '</td>';
+                html += '<td>' + w.toFixed(1) + '</td>';
+                html += '<td>' + q.toFixed(1) + '</td>';
+                html += '<td>' + pf.toFixed(4) + '</td>';
+                html += '<td><div class="pf-bar" style="width:' + pfWidth + 'px;background:' + pfColor + '"></div> ' + pfWidth + '%</td>';
+                html += '<td>' + f.toFixed(2) + '</td>';
+                html += '<td>' + (r.breaker[0] || '') + 'A</td>';
+                html += '<td>' + (r.load[0] * 100).toFixed(1) + '%</td>';
+                html += '<td>' + sourceType + '</td>';
+                html += '<td>' + diag + '</td>';
+                html += '<td>' + ageSec + '</td>';
+                html += '</tr>';
+            });
+
+            tbody.innerHTML = html;
+            document.getElementById('statusBar').innerHTML =
+                '<div class="status-item ok">OK: ' + statusCounts.ok + '</div>' +
+                '<div class="status-item warn">Suspect: ' + statusCounts.warn + '</div>' +
+                '<div class="status-item err">Bad PF: ' + statusCounts.err + '</div>' +
+                '<div class="status-item zero">Zero: ' + statusCounts.zero + '</div>' +
+                '<div class="status-item" style="color:#888">Total: ' + statusCounts.total + '</div>' +
+                '<div class="status-item" style="color:#888">Uptime: ' + (config ? config.Uptime || '?' : '?') + '</div>';
+        }
+
+        function renderSysInfo(cfg) {
+            var html = '';
+            var items = [
+                ['Hardware Version', cfg.Configuration.HardwareVersion || '?'],
+                ['Driver Version', cfg.Configuration.DriverVersion || '?'],
+                ['Device Name', cfg.Configuration.DeviceName || '(none)'],
+                ['Sample Time', cfg.Configuration.SampleTime + 's'],
+                ['Voltage Scale', cfg.Configuration.VoltageScale],
+                ['MQTT Server', cfg.Configuration.MqttServer || '(none)'],
+                ['Region', cfg.Configuration.Region],
+                ['Price', cfg.Configuration.Price + ' /kWh'],
+                ['DB Rows', cfg.DatabaseRows],
+                ['DB Size', formatBytes(parseInt(cfg.DatabaseSize))],
+                ['Uptime', cfg.Uptime],
+                ['Frequency', cfg.Frequency],
+                ['Circuits (total)', cfg.Circuits.length],
+                ['Circuits (enabled)', cfg.Circuits.filter(function(c) { return c.Enabled; }).length],
+            ];
+            items.forEach(function(item) {
+                html += '<tr class="info-row"><td>' + item[0] + '</td><td>' + item[1] + '</td></tr>';
+            });
+            document.getElementById('sysInfo').innerHTML = html;
+        }
+
+        function renderProbes(cfg) {
+            var tbody = document.getElementById('probeBody');
+            var html = '';
+            cfg.Circuits.forEach(function(c) {
+                c.Probes.forEach(function(p) {
+                    html += '<tr>';
+                    html += '<td>' + p.id + '</td>';
+                    html += '<td>' + p.Type + '</td>';
+                    html += '<td>' + p.Board + '</td>';
+                    html += '<td>' + p.CurrentChannel + '</td>';
+                    html += '<td>' + p.VoltageChannel + '</td>';
+                    html += '<td>' + p.Breaker + '</td>';
+                    html += '<td>' + p.SourceType + '</td>';
+                    html += '<td>' + (p.Alert || '') + '</td>';
+                    html += '</tr>';
+                });
+            });
+            tbody.innerHTML = html;
+        }
+
+        function fetchLog() {
+            var panel = document.getElementById('logPanel');
+            panel.style.display = 'block';
+            document.getElementById('logContent').textContent = 'Loading...';
+            fetch('/debuglog').then(function(r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.text();
+            }).then(function(text) {
+                document.getElementById('logContent').textContent = text || '(empty)';
+                var pre = document.getElementById('logContent');
+                pre.scrollTop = pre.scrollHeight;
+            }).catch(function(e) {
+                document.getElementById('logContent').textContent = 'Error: ' + e.message;
+            });
+        }
+
+        function formatBytes(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / 1048576).toFixed(1) + ' MB';
+        }
+
+        // ==================== CALIBRATION ====================
+
+        function setProbe(probeId, voltageChannel, sourceType) {
+            var body = 'probeId=' + probeId + '&voltageChannel=' + voltageChannel;
+            if (sourceType !== undefined && sourceType !== null) {
+                body += '&sourceType=' + sourceType;
+            }
+            return fetch('/calibrate/setprobe', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                body: body
+            }).then(function(r) {
+                if (!r.ok) return r.json().then(function(j) { throw new Error(j.error || 'HTTP ' + r.status); });
+                return r.json();
+            });
+        }
+
+        function setCircuitEnabled(circuitId, enabled) {
+            return fetch('/enabled', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                body: 'config%5Bcircuit%5D=' + circuitId + '&config%5Benabled%5D=' + (enabled ? 1 : 0)
+            }).then(function(r) { return r.text(); });
+        }
+
+        // Wait for a fresh reading on a specific circuit (timestamp newer than `after`)
+        function waitForFreshReading(circuitId, afterTs, maxWaitMs) {
+            maxWaitMs = maxWaitMs || 30000;
+            var startTime = Date.now();
+            return new Promise(function(resolve, reject) {
+                function poll() {
+                    if (Date.now() - startTime > maxWaitMs) {
+                        return reject(new Error('Timeout waiting for fresh reading on circuit ' + circuitId));
+                    }
+                    fetch('/instant').then(function(r) { return r.json(); }).then(function(data) {
+                        var reading = null;
+                        for (var i = 0; i < data.Readings.length; i++) {
+                            if (data.Readings[i].id === circuitId) {
+                                reading = data.Readings[i];
+                                break;
+                            }
+                        }
+                        if (!reading) {
+                            // Circuit not in response yet (Samples is null after config reload) — keep polling
+                            setTimeout(poll, 1500);
+                            return;
+                        }
+                        var ts = reading.timestamp[0] ? new Date(reading.timestamp[0]).getTime() : 0;
+                        if (ts > afterTs) {
+                            resolve(reading);
+                        } else {
+                            setTimeout(poll, 1500);
+                        }
+                    }).catch(function(e) {
+                        setTimeout(poll, 2000);
+                    });
+                }
+                poll();
+            });
+        }
+
+        function logCal(msg, cls) {
+            var div = document.getElementById('calProgress');
+            div.innerHTML += '<div class="step ' + (cls || '') + '">' + new Date().toLocaleTimeString() + ' ' + msg + '</div>';
+            div.scrollTop = div.scrollHeight;
+        }
+
+        async function startCalibration() {
+            if (calibrating) return;
+            if (!config) {
+                alert('Config not loaded yet. Wait for first refresh.');
+                return;
+            }
+            var numSelected = document.querySelectorAll('.cal-check:checked').length;
+            if (numSelected === 0) {
+                alert('No circuits selected. Check the boxes in the readings table first.');
+                return;
+            }
+            if (!confirm('This will sweep all 3 valid VoltageChannels (0, 2, 3) on ' + numSelected + ' selected circuit(s).\n\n' +
+                'Selected probes will be temporarily set to SourceType=0 (bidirectional) during the sweep, ' +
+                'then restored to SourceType=1 afterwards.\n\n' +
+                'Estimated time: ~' + Math.ceil(numSelected * 3 * 5 / 60) + ' minutes (' + numSelected + ' x 3 channels x ~5s).\n\n' +
+                'Make sure selected circuits have some load on them. Proceed?')) {
+                return;
+            }
+
+            calibrating = true;
+            document.getElementById('calBtn').disabled = true;
+            document.getElementById('autoRefresh').checked = false;
+            if (timer) clearTimeout(timer);
+
+            var panel = document.getElementById('calPanel');
+            panel.style.display = 'block';
+            document.getElementById('calProgress').innerHTML = '';
+            document.getElementById('calResults').innerHTML = '';
+            document.getElementById('calActions').innerHTML = '';
+
+            // Build circuit/probe list from config, filtered by checkboxes
+            var selectedIds = {};
+            document.querySelectorAll('.cal-check:checked').forEach(function(cb) {
+                selectedIds[parseInt(cb.dataset.circuitId, 10)] = true;
+            });
+            var circuits = [];
+            config.Circuits.forEach(function(c) {
+                if (c.Probes && c.Probes.length > 0 && c.Enabled && selectedIds[c.id]) {
+                    circuits.push({
+                        circuitId: c.id,
+                        name: c.Name,
+                        probeId: c.Probes[0].id,
+                        originalVCh: c.Probes[0].VoltageChannel,
+                        originalSourceType: c.Probes[0].SourceType
+                    });
+                }
+            });
+
+            if (circuits.length === 0) {
+                alert('No circuits selected. Check the boxes in the readings table first.');
+                calibrating = false;
+                document.getElementById('calBtn').disabled = false;
+                return;
+            }
+
+            logCal('Starting calibration sweep for ' + circuits.length + ' selected circuit(s)...', 'active');
+
+            // Results: { circuitId, name, probeId, originalVCh, results: [{vch, pf, p, q, i, v}], bestVCh }
+            var allResults = [];
+
+            try {
+                // Step 1: Set selected probes to SourceType=0 and disable all circuits
+                logCal('Setting selected probes to SourceType=0 (bidirectional)...', 'active');
+                for (var ci = 0; ci < circuits.length; ci++) {
+                    await setProbe(circuits[ci].probeId, circuits[ci].originalVCh, 0);
+                }
+                logCal('Selected probes set to SourceType=0', 'done');
+
+                logCal('Disabling all circuits...', 'active');
+                await setCircuitEnabled('all', false);
+                logCal('All circuits disabled', 'done');
+
+                // Wait a moment for config reload to settle
+                await sleep(1000);
+
+                // Step 2: For each circuit, enable only it, sweep VoltageChannels, then disable it
+                for (var ci = 0; ci < circuits.length; ci++) {
+                    var c = circuits[ci];
+                    var channelResults = [];
+
+                    logCal('--- Circuit ' + (ci+1) + '/' + circuits.length + ': ' + c.name + ' (probe ' + c.probeId + ') ---', 'active');
+
+                    // Enable only this circuit
+                    logCal('  Enabling only circuit ' + c.circuitId + '...', '');
+                    await setCircuitEnabled(c.circuitId, true);
+                    await sleep(500);
+
+                    for (var vi = 0; vi < VALID_CHANNELS.length; vi++) {
+                        var vch = VALID_CHANNELS[vi];
+                        logCal('  Setting VoltageChannel=' + vch + ' (' + CHANNEL_LABELS[vch] + ')...', '');
+
+                        // Set the voltage channel (this reloads config, which resets InstantEnabled)
+                        await setProbe(c.probeId, vch);
+
+                        // After config reload, InstantEnabled gets reset — re-disable all then re-enable this one
+                        await setCircuitEnabled('all', false);
+                        await setCircuitEnabled(c.circuitId, true);
+
+                        // Get current timestamp to know when we have a fresh reading
+                        var beforeTs = 0;
+                        var instantData = await fetch('/instant').then(function(r) { return r.json(); });
+                        for (var ri = 0; ri < instantData.Readings.length; ri++) {
+                            if (instantData.Readings[ri].id === c.circuitId) {
+                                var t = instantData.Readings[ri].timestamp[0];
+                                beforeTs = t ? new Date(t).getTime() : 0;
+                                break;
+                            }
+                        }
+
+                        // Wait for TWO fresh readings (first may have started before config change)
+                        logCal('  Waiting for fresh readings...', '');
+                        var reading1 = await waitForFreshReading(c.circuitId, beforeTs, 60000);
+                        var ts1 = new Date(reading1.timestamp[0]).getTime();
+                        var reading2 = await waitForFreshReading(c.circuitId, ts1, 60000);
+
+                        var result = {
+                            vch: vch,
+                            label: CHANNEL_LABELS[vch],
+                            pf: reading2.pf[0] || 0,
+                            p: reading2.watts[0] || 0,
+                            q: reading2.q[0] || 0,
+                            i: reading2.amps[0] || 0,
+                            v: reading2.volts[0] || 0
+                        };
+                        channelResults.push(result);
+
+                        logCal('  VCh=' + vch + ' (' + CHANNEL_LABELS[vch] + '): PF=' + result.pf.toFixed(4) +
+                               ' P=' + result.p.toFixed(1) + 'W Q=' + result.q.toFixed(1) +
+                               'VAR I=' + result.i.toFixed(3) + 'A', Math.abs(result.pf) > 0.85 ? 'done' : 'error');
+                    }
+
+                    // Disable this circuit before moving to next
+                    await setCircuitEnabled(c.circuitId, false);
+
+                    // Pick best channel: highest |PF| where there is measurable current
+                    var best = null;
+                    var bestAbsPF = -1;
+                    for (var ri = 0; ri < channelResults.length; ri++) {
+                        var r = channelResults[ri];
+                        if (r.i > 0.01 && Math.abs(r.pf) > bestAbsPF) {
+                            bestAbsPF = Math.abs(r.pf);
+                            best = r;
+                        }
+                    }
+
+                    var bestVCh = best ? best.vch : c.originalVCh;
+                    var changed = bestVCh !== c.originalVCh;
+                    logCal('  BEST: VCh=' + bestVCh + ' (' + CHANNEL_LABELS[bestVCh] + ') PF=' +
+                           (best ? best.pf.toFixed(4) : '?') +
+                           (changed ? ' [CHANGED from ' + c.originalVCh + ']' : ' [unchanged]'),
+                           best && bestAbsPF > 0.85 ? 'done' : 'error');
+
+                    allResults.push({
+                        circuitId: c.circuitId,
+                        name: c.name,
+                        probeId: c.probeId,
+                        originalVCh: c.originalVCh,
+                        results: channelResults,
+                        bestVCh: bestVCh,
+                        bestPF: best ? best.pf : 0,
+                        changed: changed
+                    });
+                }
+
+                // Step 3: Re-enable all circuits
+                logCal('', '');
+                logCal('Re-enabling all circuits...', 'active');
+                await setCircuitEnabled('all', true);
+                logCal('Sweep complete. Rendering results...', 'done');
+
+                renderCalResults(allResults);
+
+            } catch (e) {
+                logCal('ERROR: ' + e.message, 'error');
+                // Try to re-enable all circuits on error
+                logCal('Re-enabling all circuits after error...', 'active');
+                try { await setCircuitEnabled('all', true); } catch(e2) {}
+                logCal('Circuits re-enabled.', 'done');
+                document.getElementById('calActions').innerHTML =
+                    '<button class="btn danger" onclick="restoreOriginal()">Restore Original Config</button>';
+            }
+
+            calibrating = false;
+            document.getElementById('calBtn').disabled = false;
+        }
+
+        function renderCalResults(allResults) {
+            var html = '<table><thead><tr>';
+            html += '<th>ID</th><th>Name</th><th>Original VCh</th>';
+            VALID_CHANNELS.forEach(function(vch) {
+                html += '<th colspan="3">VCh=' + vch + ' (' + CHANNEL_LABELS[vch] + ')</th>';
+            });
+            html += '<th>Best VCh</th><th>Status</th>';
+            html += '</tr><tr><th></th><th></th><th></th>';
+            VALID_CHANNELS.forEach(function() {
+                html += '<th>PF</th><th>P (W)</th><th>I (A)</th>';
+            });
+            html += '<th></th><th></th></tr></thead><tbody>';
+
+            allResults.forEach(function(ar) {
+                html += '<tr>';
+                html += '<td>' + ar.circuitId + '</td>';
+                html += '<td>' + ar.name + '</td>';
+                html += '<td>' + ar.originalVCh + ' (' + CHANNEL_LABELS[ar.originalVCh] + ')</td>';
+
+                ar.results.forEach(function(r) {
+                    var cls = r.vch === ar.bestVCh ? 'best' : '';
+                    html += '<td class="' + cls + '">' + r.pf.toFixed(4) + '</td>';
+                    html += '<td class="' + cls + '">' + r.p.toFixed(1) + '</td>';
+                    html += '<td class="' + cls + '">' + r.i.toFixed(3) + '</td>';
+                });
+
+                var statusCls = Math.abs(ar.bestPF) > 0.85 ? 'ok' : Math.abs(ar.bestPF) > 0.5 ? 'warn' : 'err';
+                html += '<td class="best">' + ar.bestVCh + ' (' + CHANNEL_LABELS[ar.bestVCh] + ')</td>';
+                html += '<td class="' + statusCls + '">' +
+                        (ar.changed ? 'CHANGED' : 'same') +
+                        ' PF=' + ar.bestPF.toFixed(4) + '</td>';
+                html += '</tr>';
+            });
+
+            html += '</tbody></table>';
+            document.getElementById('calResults').innerHTML = html;
+
+            // Actions
+            document.getElementById('calActions').innerHTML =
+                '<button class="btn success" onclick="applyCalResults()">Apply Best Channels + Restore SourceType=1</button> ' +
+                '<button class="btn danger" onclick="restoreOriginal()">Revert to Original</button>';
+
+            // Store results globally for apply/revert
+            window._calResults = allResults;
+        }
+
+        async function applyCalResults() {
+            var results = window._calResults;
+            if (!results) return;
+
+            logCal('', '');
+            logCal('Applying best VoltageChannels and restoring SourceType=1...', 'active');
+
+            try {
+                for (var i = 0; i < results.length; i++) {
+                    var ar = results[i];
+                    logCal('  Probe ' + ar.probeId + ' (' + ar.name + '): VCh=' + ar.bestVCh + ', SourceType=1', '');
+                    await setProbe(ar.probeId, ar.bestVCh, 1);
+                }
+                logCal('All probes updated successfully!', 'done');
+                logCal('Refreshing display...', 'active');
+
+                // Wait a moment then refresh
+                await sleep(3000);
+                calibrating = false;
+                refresh();
+                document.getElementById('autoRefresh').checked = true;
+                scheduleRefresh();
+                logCal('Done. Auto-refresh re-enabled.', 'done');
+            } catch (e) {
+                logCal('ERROR applying: ' + e.message, 'error');
+            }
+        }
+
+        async function restoreOriginal() {
+            var results = window._calResults;
+            if (!results) {
+                // Fall back to config
+                if (!config) { alert('No config loaded'); return; }
+                results = [];
+                config.Circuits.forEach(function(c) {
+                    if (c.Probes && c.Probes.length > 0) {
+                        results.push({
+                            probeId: c.Probes[0].id,
+                            name: c.Name,
+                            originalVCh: c.Probes[0].VoltageChannel,
+                            originalSourceType: c.Probes[0].SourceType
+                        });
+                    }
+                });
+            }
+
+            logCal('', '');
+            logCal('Restoring original VoltageChannels and SourceTypes...', 'active');
+
+            try {
+                for (var i = 0; i < results.length; i++) {
+                    var ar = results[i];
+                    var st = ar.originalSourceType !== undefined ? ar.originalSourceType : 1;
+                    logCal('  Probe ' + ar.probeId + ' (' + ar.name + '): VCh=' + ar.originalVCh + ', SourceType=' + st, '');
+                    await setProbe(ar.probeId, ar.originalVCh, st);
+                }
+                logCal('Original config restored.', 'done');
+
+                await sleep(3000);
+                calibrating = false;
+                refresh();
+                document.getElementById('autoRefresh').checked = true;
+                scheduleRefresh();
+            } catch (e) {
+                logCal('ERROR restoring: ' + e.message, 'error');
+            }
+        }
+
+        function sleep(ms) {
+            return new Promise(function(resolve) { setTimeout(resolve, ms); });
+        }
+
+        // ==================== TIMER ====================
+
+        function scheduleRefresh() {
+            if (timer) clearTimeout(timer);
+            if (document.getElementById('autoRefresh').checked) {
+                timer = setTimeout(function() {
+                    refresh();
+                    scheduleRefresh();
+                }, 3000);
+            }
+        }
+
+        document.getElementById('autoRefresh').addEventListener('change', function() {
+            if (this.checked) scheduleRefresh();
+            else if (timer) clearTimeout(timer);
+        });
+
+        document.getElementById('calSelectAll').addEventListener('change', function() {
+            var checked = this.checked;
+            document.querySelectorAll('.cal-check').forEach(function(cb) {
+                cb.checked = checked;
+            });
+        });
+
+        // Initial load
+        refresh();
+        scheduleRefresh();
+    </script>
+</body>
+</html>

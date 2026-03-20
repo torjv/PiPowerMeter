@@ -155,7 +155,7 @@
 
 <body>
     <!-- Google Tag Manager -->
-    <noscript>
+    <!-- <noscript>
         <iframe src="//www.googletagmanager.com/ns.html?id=GTM-57V732" height="0" width="0"
             style="display:none;visibility:hidden"></iframe>
     </noscript>
@@ -167,7 +167,7 @@
             }); var f = d.getElementsByTagName(s)[0],
                 j = d.createElement(s), dl = l != 'dataLayer' ? '&l=' + l : ''; j.async = true; j.src =
                     '//www.googletagmanager.com/gtm.js?id=' + i + dl; f.parentNode.insertBefore(j, f);
-        })(window, document, 'script', 'dataLayer', 'GTM-57V732');</script>
+        })(window, document, 'script', 'dataLayer', 'GTM-57V732');</script> -->
     <!-- End Google Tag Manager -->
     <div class='header'></div>
     <div id='content' class="config-table">
@@ -186,6 +186,7 @@
                     <th>Circuit</th>
                     <th>Enabled</th>
                     <th>Probe</th>
+                    <th>Voltage Lines</th>
                     <th>Volts</th>
                     <th>Amps</th>
                     <th>Watts</th>
@@ -194,6 +195,7 @@
                     <th>Hz</th>
                     <th>Breaker</th>
                     <th>Load</th>
+                
                     <th>Timestamp</th>
                 </tr>
                 {{#each Result}}
@@ -209,6 +211,7 @@
             <td><div id='circuitid'>{{id}}</div></td>
             <td><input id="{{id}}" type="checkbox" name="enabled" value="enabled" {{#if enabled}} checked{{/if}}></td>
             <td><div id='probe'>{{#each probe}}{{#if @index}}<br />{{/if}}{{this}}{{/each}}</div></td>
+            <td><div id='vc'>{{#each vc}}{{#if @index}}<br />{{/if}}{{this}}{{/each}}</div></td>
             <td><div id='volts' class='format_num'>{{#each volts}}{{#if @index}}<br />{{/if}}{{format this type='float' fixed='1'}}{{/each}}</div></td>
             <td><div id='amps' class='format_num'>{{#each amps}}{{#if @index}}<br />{{/if}}{{format this type='float' fixed='2'}}{{/each}}</div></td>
             <td><div id='watts' class='format_num'>{{#each watts}}{{#if @index}}<br />{{/if}}{{format this type='float' fixed='0'}}{{/each}}</div></td>

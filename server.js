@@ -194,6 +194,12 @@ function isNumber(n) {
     return !isNaN(parseFloat(n)) && isFinite(n);
 }
 
+app.get('/api/interface', (req, res) => {
+            // Handle request from Svelte frontend
+            const data = { "test": "hello"};
+            console.log('api/interface inwoked!')
+            res.json(data);
+          });
 
 app.get('/powermeter.db', function (req, res) {
 
@@ -496,24 +502,79 @@ app.post('/update', function (req, res, next) {
     });
 });
 
-app.get('/log', function (req, res, next) {
-    var options = {
-        root: __dirname + '/../',
-        dotfiles: 'deny',
-        headers: {
-            'x-timestamp': Date.now(),
-            'x-sent': true
+// Calibration: update a single probe's VoltageChannel and/or SourceType, bust cache, reload config
+app.post('/calibrate/setprobe', function (req, res) {
+    var probeId = parseInt(req.body.probeId, 10);
+    var voltageChannel = parseInt(req.body.voltageChannel, 10);
+    var sourceType = req.body.sourceType !== undefined ? parseInt(req.body.sourceType, 10) : null;
+
+    if (isNaN(probeId) || isNaN(voltageChannel) || [0, 2, 3].indexOf(voltageChannel) === -1) {
+        return res.status(400).json({ error: 'Invalid probeId or voltageChannel. Valid channels: 0, 2, 3' });
+    }
+
+    var sql = 'UPDATE Probes SET VoltageChannel=' + voltageChannel;
+    if (sourceType !== null && !isNaN(sourceType)) {
+        sql += ', SourceType=' + sourceType;
+    }
+    sql += ' WHERE id=' + probeId;
+
+    console.log('Calibrate: ' + sql);
+    db.runSql(sql, function (err) {
+        if (err) {
+            return res.status(500).json({ error: err.message || String(err) });
         }
-    };
-
-    var fileName = "nodejs.err.log";
-    res.sendFile(fileName, options, function (err) {
-        if (err)
-            next(err);
-        else
-            console.log('Sent:', fileName);
+        // Bust config cache and reload
+        db.invalidateCache();
+        driver.ReloadConfig(function (err2) {
+            if (err2) {
+                return res.status(500).json({ error: 'DB updated but reload failed: ' + (err2.message || String(err2)) });
+            }
+            res.json({ ok: true, probeId: probeId, voltageChannel: voltageChannel, sourceType: sourceType });
+        });
     });
+});
 
+app.get('/debuglog', function (req, res) {
+    var fs = require('fs');
+    var logPath = require('path').join(require('os').homedir(), 'nodejs.err.log');
+    var lines = parseInt(req.query.lines) || 200;
+
+    fs.stat(logPath, function (err, stats) {
+        if (err) {
+            return res.status(404).send('Log file not found: ' + logPath);
+        }
+        // Read last N bytes (estimate ~120 chars/line)
+        var readSize = Math.min(stats.size, lines * 120);
+        var start = Math.max(0, stats.size - readSize);
+        var stream = fs.createReadStream(logPath, { start: start, encoding: 'utf8' });
+        var data = '';
+        stream.on('data', function (chunk) { data += chunk; });
+        stream.on('end', function () {
+            // If we started mid-file, drop the first partial line
+            if (start > 0) {
+                var idx = data.indexOf('\n');
+                if (idx >= 0) data = data.substring(idx + 1);
+            }
+            res.set('Content-Type', 'text/plain');
+            res.send(data);
+        });
+        stream.on('error', function (e) {
+            res.status(500).send('Error reading log: ' + e.message);
+        });
+    });
+});
+
+app.get('/log', function (req, res) {
+    var fs = require('fs');
+    var logPath = require('path').join(require('os').homedir(), 'nodejs.err.log');
+
+    fs.readFile(logPath, 'utf8', function (err, data) {
+        if (err) {
+            return res.status(404).send('Log file not found: ' + logPath);
+        }
+        res.set('Content-Type', 'text/plain');
+        res.send(data);
+    });
 });
 
 app.get('/', function (req, res, next) {
