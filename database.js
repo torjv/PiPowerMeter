@@ -3,7 +3,7 @@ var exec = require('child_process').exec;
 
 var fs = require('fs');
 
-var readingsTableColumnsSQL = "id INTEGER primary key, CircuitId int, I real, V real, P real, Q real, PF real, Timestamp int, Compacted int, F real";
+var readingsTableColumnsSQL = "id INTEGER primary key, CircuitId int, I real, V real, P real, Q real, PF real, Timestamp int, Compacted int, F real, P_Raw real, I_Raw real, Q_Raw real";
 
 var dbLocked = false;
 var cachedConfig = null, strippedConfig = null;
@@ -209,7 +209,26 @@ var powerDb = new sqlite3.Database(databaseFile, function (err) {
                             db.runSql("create index if not exists Readings_CircuitId_Timestamp_P_idx on Readings(CircuitId, Timestamp, P);", null, true);
                         }
 
-                        // add F column if doesn't exist
+                        var checkRawColumns = function () {
+                            db.all("pragma table_info(Readings);", function (err, results) {
+                                if (err) {
+                                    console.log("Error checking Readings columns: " + err);
+                                    TableStates.Readings = "Error";
+                                } else if (results.length == 10) {
+                                    db.runSql("Alter table Readings add column P_Raw real;", function (err) {
+                                        db.runSql("Alter table Readings add column I_Raw real;", function (err) {
+                                            db.runSql("Alter table Readings add column Q_Raw real;", function (err) {
+                                                afterTableReady();
+                                            }, true);
+                                        }, true);
+                                    }, true);
+                                } else {
+                                    afterTableReady();
+                                }
+                            }, true);
+                        };
+
+                        // add F column if doesn't exist (9 -> 10), then check for raw columns (10 -> 13)
                         db.all("pragma table_info(Readings);", function (err, results) {
                             if (err) {
                                 console.log("Error selecting from Readings table: " + err);
@@ -220,11 +239,11 @@ var powerDb = new sqlite3.Database(databaseFile, function (err) {
                                         console.log("Error adding F column to Readings table: " + err);
                                         TableStates.Readings = "Error";
                                     } else {
-                                        afterTableReady();
+                                        checkRawColumns();
                                     }
                                 }, true);
                             } else {
-                                afterTableReady();
+                                checkRawColumns();
                             }
                         }, true);
                     }
@@ -348,7 +367,7 @@ var db =
             }, true);
         });
     },
-    insert: function (circuitId, i, v, p, q, pf, ts, f, callback) {
+    insert: function (circuitId, i, v, p, q, pf, ts, f, pRaw, iRaw, qRaw, callback) {
         WaitForTable("Readings", function (err) {
 
             if (err) {
@@ -356,7 +375,10 @@ var db =
                     callback(err);
             } else {
 
-                var sql = "Insert into Readings Values(null," + circuitId + ',' + i.toFixed(4) + ',' + v.toFixed(2) + ',' + p.toFixed(2) + "," + q.toFixed(2) + ',' + pf.toFixed(6) + ",'" + ts.getTime() / 1000 + "',null," + f.toFixed(4) + ");"
+                var sql = "Insert into Readings Values(null," + circuitId + ',' + i.toFixed(4) + ',' + v.toFixed(2) + ',' + p.toFixed(2) + "," + q.toFixed(2) + ',' + pf.toFixed(6) + ",'" + ts.getTime() / 1000 + "',null," + f.toFixed(4) + ','
+                    + (pRaw != null ? pRaw.toFixed(2) : 'null') + ','
+                    + (iRaw != null ? iRaw.toFixed(4) : 'null') + ','
+                    + (qRaw != null ? qRaw.toFixed(2) : 'null') + ");"
 
                 db.execSql(sql, function (err) {
                     if (!err)

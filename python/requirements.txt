@@ -1,0 +1,8 @@
+fastapi>=0.111
+uvicorn[standard]>=0.29
+asyncpg>=0.29
+pydantic>=2.7
+aiomqtt>=1.2
+twilio>=8.0
+RPi.GPIO>=0.7
+spidev>=3.6

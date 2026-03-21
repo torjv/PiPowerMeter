@@ -45,25 +45,6 @@ process.on('message', function (data) {
             var result = driver.ReadPower(probe.iFactor, probe.vFactor);
             if (result == null || result.freq > 70 || result.freq < 40)
                 result = null;
-            else if (probe.SourceType == 3) { // load with CT inverted — negate P/Q then clamp
-                result.pAve = -result.pAve;
-                result.qAve = -result.qAve;
-                if (result.pAve < 0.0) { // after negation, still negative = no real load
-                    result.iRms = 0.0;
-                    result.pAve = 0.0;
-                    result.qAve = 0.0;
-                    result.pf = 1.0;
-                    result.iPeak = 0.0;
-                }
-            }
-            else if ((probe.SourceType == 1 && result.pAve < 0.0) || // load cannot generate 
-                (probe.SourceType == 2 && result.pAve > 0.0)) { // source cannot consume
-                result.iRms = 0.0;
-                result.pAve = 0.0;
-                result.qAve = 0.0;
-                result.pf = 1.0;
-                result.iPeak = 0.0;
-            }
 
             probe.Result = result;
             data.Frequency = driver.Frequency();

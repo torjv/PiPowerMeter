@@ -1,0 +1,16 @@
+[Unit]
+Description=PiPowerMeter Python backend
+After=network.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/app/python
+ExecStart=/home/pi/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 3000
+Restart=always
+RestartSec=5
+StandardOutput=append:/home/pi/powermeter.log
+StandardError=append:/home/pi/powermeter.log
+
+[Install]
+WantedBy=multi-user.target

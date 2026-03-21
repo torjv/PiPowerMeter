@@ -352,6 +352,27 @@ reader.on('message', function (msg) {
                 // update each probe
                 var probe = data.Probes[i];
 
+                // Apply SourceType clamping (moved from reader.js) and capture raw values
+                if (probe.Result != null) {
+                    var result = probe.Result;
+                    var rawP = result.pAve, rawI = result.iRms, rawQ = result.qAve;
+                    if (probe.SourceType == 3) {
+                        result.pAve = -result.pAve;
+                        result.qAve = -result.qAve;
+                        rawP = result.pAve; // post-negation: physically corrected direction
+                        rawQ = result.qAve;
+                        if (result.pAve < 0.0) {
+                            result.iRms = 0.0; result.pAve = 0.0; result.qAve = 0.0;
+                            result.pf = 1.0; result.iPeak = 0.0;
+                        }
+                    } else if ((probe.SourceType == 1 && result.pAve < 0.0) ||
+                               (probe.SourceType == 2 && result.pAve > 0.0)) {
+                        result.iRms = 0.0; result.pAve = 0.0; result.qAve = 0.0;
+                        result.pf = 1.0; result.iPeak = 0.0;
+                    }
+                    probe.rawP = rawP; probe.rawI = rawI; probe.rawQ = rawQ;
+                }
+
                 if (probe.Result != null) {
                     var offset = FindProbeOffset(circuit, probe.id);
 
@@ -412,7 +433,7 @@ reader.on('message', function (msg) {
 
             if (circuit.Samples.length > 0) {
                 //console.log(JSON.stringify(circuit.Samples[0]));
-                db.insert(circuit.id, circuit.Samples[0].iRms, circuit.Samples[0].vRms, pTotal, qTotal, circuit.Samples[0].pf, new Date(circuit.Samples[0].ts), circuit.Samples[0].CalculatedFrequency);
+                db.insert(circuit.id, circuit.Samples[0].iRms, circuit.Samples[0].vRms, pTotal, qTotal, circuit.Samples[0].pf, new Date(circuit.Samples[0].ts), circuit.Samples[0].CalculatedFrequency, data.Probes[0].rawP, data.Probes[0].rawI, data.Probes[0].rawQ);
                 console.log(circuit.Name + ' : V= ' + circuit.Samples[0].vRms.round(1) + '  I= ' + circuit.Samples[0].iRms.round(1) + '  P= ' + pTotal.round(1) + '  Q= ' + qTotal.round(1) + '  PF= ' + circuit.Samples[0].pf.round(4) + '  F= ' + circuit.Samples[0].CalculatedFrequency.round(3) + '  F2= ' + circuit.Samples[0].freq.round(3) + ' (' + circuit.Samples[0].tsInst.length + ' samples in ' + circuit.Samples[0].tsInst[circuit.Samples[0].tsInst.length - 1] + 'ms)');
 
                 if (mqttClient != null && mqttConnected == true) {

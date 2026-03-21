@@ -13,14 +13,12 @@ Persistent task list for AI coding sessions. Updated as work progresses.
 - [x] Verify TOML export format matches existing `config.toml`
 - [x] Verify TOML and JSON import via `/restoreconfig`
 - [x] Verify calibration sweep works from new page
-- [ ] Verify delete circuit / delete probe works
+- [x] Verify delete circuit / delete probe works
 
 ---
 
 ## Deferred
 
-- [ ] Move SourceType clamp from reader.js to driver.js (expose raw values alongside clamped)
-- [ ] Add raw vs clamped value columns to readings table
 - [ ] Per-phase voltage summary panel (L1-L2, L2-L3, L1-L3)
 - [ ] Run full calibration sweep on all 12 circuits
 - [ ] Python/FastAPI backend rewrite
@@ -53,4 +51,5 @@ Persistent task list for AI coding sessions. Updated as work progresses.
   - Import/Export panel with TOML export, JSON export, inline TOML parser, file/text import
   - Server Log panel with configurable line count
 - [x] Fixed breaker dropdown bugs from old configure.html (25A had value=20, 63A showed "60 Amp")
-- [x] Fixed GET /log crash (ERR_HTTP_HEADERS_SENT) — replaced res.sendFile with safe fs.readFile pattern
+- [x] Fixed GET /log crash (ERR_HTTP_HEADERS_SENT) ï¿½ replaced res.sendFile with safe fs.readFile pattern
+- [x] Moved SourceType clamp from reader.js to driver.js; added P_Raw, I_Raw, Q_Raw columns to Readings table so raw and clamped values are stored side by side

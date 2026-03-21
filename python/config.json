@@ -1,0 +1,68 @@
+{
+  "port": 3000,
+  "device_name": "PiPowerMeter",
+  "sample_time": 1,
+  "voltage_scale": 354,
+  "buffer_maxlen": 50000,
+  "price_per_kwh": 0.1,
+  "region": "nb-NO",
+  "auth": {
+    "username": "",
+    "password": ""
+  },
+  "timescaledb": {
+    "dsn": "postgresql://user:pass@homeserver:5432/powermeter"
+  },
+  "mqtt": {
+    "server": ""
+  },
+  "twilio": {
+    "text": "",
+    "account_sid": "",
+    "auth_token": "",
+    "number": ""
+  },
+  "probe_types": [
+    {
+      "name": "SCT-006",
+      "scale": 40.0
+    },
+    {
+      "name": "SCT-010",
+      "scale": 150.0
+    },
+    {
+      "name": "SCT-013",
+      "scale": 100.0
+    },
+    {
+      "name": "SCT-016",
+      "scale": 150.0
+    },
+    {
+      "name": "SCT-019",
+      "scale": 300.0
+    }
+  ],
+  "circuits": [
+    {
+      "id": 1,
+      "name": "Example Circuit",
+      "description": "Replace with real circuit config via configure.html",
+      "enabled": false,
+      "is_main": false,
+      "probes": [
+        {
+          "id": 1,
+          "type": "SCT-013",
+          "board": 0,
+          "current_channel": 0,
+          "voltage_channel": 3,
+          "breaker": 16,
+          "source_type": 1,
+          "alert": ""
+        }
+      ]
+    }
+  ]
+}
