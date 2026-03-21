@@ -464,3 +464,109 @@ This ensures progress is not lost across sessions and gives the user visibility 
 7. Any function that writes `Circuits`, `Probes`, or `Config` must set `cachedConfig = null`.
 8. All new async code must use Node.js-style callbacks (`function(err, result)`). No Promises or async/await.
 9. There is no test suite. Manually test against a running instance or review logic carefully.
+
+---
+
+## Python Backend Rewrite (branch: `python-rewrite`)
+
+A modern Python/FastAPI backend is being developed in `python/`. The Node.js app
+remains in the root and on `master`. The Python backend lives on the `python-rewrite`
+branch and can run in parallel for testing before switchover.
+
+### Key design differences from the Node.js version
+
+| Concern | Node.js (master) | Python (python-rewrite) |
+|---|---|---|
+| Language | Node.js v6 callbacks | Python 3.11+ async/await |
+| Config | SQLite `Config` table | `python/config.json` |
+| Circuit/probe config | SQLite `Circuits` + `Probes` tables | `python/config.json` |
+| Readings storage | SQLite `Readings` table (SD card) | TimescaleDB (remote) |
+| SD card writes | ~12 rows/sec | Zero (readings in memory only) |
+| Hardware driver | C++ native addon (`cs5463.js` wraps `.node`) | Python `spidev` + `RPi.GPIO` |
+| Waveform capture | C++ ISR (fast, accurate) | Deferred (Phase 2 C extension) |
+| Web framework | Express.js | FastAPI + uvicorn |
+
+### Python directory layout
+
+```
+python/
+  app/
+    main.py              FastAPI app, lifespan (startup/shutdown), static files
+    config.py            config.json load/save, Pydantic models for all config
+    driver.py            Polling loop, ring buffer, SourceType clamp, MQTT
+    timescaledb.py       asyncpg pool, TimescaleDB DDL + queries
+    models.py            Pydantic v2 API response models
+    hardware/
+      cs5463.py          CS5463 SPI driver (spidev + RPi.GPIO) -- Phase 1 power reading
+      mock.py            Synthetic readings for dev off-Pi (POWERMETER_MOCK=1)
+      cs5463_ext/        Phase 2: C extension for ISR waveform capture (not yet built)
+    routes/
+      readings.py        GET /instant /power /state /cumulative /count /waveform
+      configure.py       GET+POST /config /probeDef /restoreconfig /calibrate /enabled
+                         POST /deleteCircuit /deleteProbe
+      system.py          GET /log /debuglog  POST /restart /update
+  config.json            All configuration (edit via configure.html, not by hand)
+  migrate_config.py      Converts old Node.js export JSON to new config.json format
+  requirements.txt       fastapi uvicorn asyncpg pydantic aiomqtt twilio spidev RPi.GPIO
+  IMPLEMENTATION.md      Step-by-step deployment checklist
+  systemd/
+    powermeter.service   systemd unit for uvicorn
+```
+
+### SD card safety
+
+The Python backend never writes measurement data to the SD card.
+Readings go: hardware -> in-memory `ReadingBuffer` (deque, capped at 50k entries) ->
+background flush every 30s -> TimescaleDB (remote). If TimescaleDB is unreachable,
+readings queue in memory until it recovers. Prolonged outages drop oldest entries.
+
+The SD card is only written when a user saves config changes via configure.html.
+
+### Running off-Pi (development)
+
+```bash
+cd python
+pip install fastapi uvicorn pydantic asyncpg aiomqtt
+POWERMETER_MOCK=1 uvicorn app.main:app --port 3001 --reload
+```
+
+`POWERMETER_MOCK=1` activates `hardware/mock.py` which returns synthetic 230V/4.5A/0.98PF
+readings. All API endpoints work normally without hardware.
+
+### Migrating config from Node.js
+
+```bash
+# 1. Export from old system
+# configure.html > Export > save as old_export.json
+
+# 2. Convert
+python3 migrate_config.py old_export.json python/config.json
+
+# 3. Edit python/config.json: set timescaledb.dsn to your TimescaleDB DSN
+```
+
+### Deployment (on Pi)
+
+```bash
+git checkout python-rewrite
+cd python
+python3 -m venv /home/pi/.venv
+/home/pi/.venv/bin/pip install -r requirements.txt
+# Test on port 3001 while Node.js stays on 3000:
+/home/pi/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 3001
+# When verified:
+sudo systemctl stop node-server
+sudo cp systemd/powermeter.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now powermeter
+```
+
+### What NOT to change in the Python backend
+
+- Do not add SQLite for readings -- the whole point is zero SD card writes for data.
+- Do not change the REST API endpoint paths or response shapes -- the Svelte frontend
+  and configure.html depend on them.
+- Do not use synchronous I/O in the FastAPI async handlers -- use `asyncio.to_thread()`
+  for any blocking call (including SPI reads).
+- `config.json` is written atomically (temp file + os.replace). Do not use open(..., "w")
+  directly -- use `save_config()` from `config.py`.
