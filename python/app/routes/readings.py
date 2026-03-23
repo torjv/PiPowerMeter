@@ -31,7 +31,11 @@ def get_cfg(request: Request) -> AppConfig:
     return request.app.state.cfg
 
 def get_pool(request: Request):
-    return request.app.state.tsdb_pool
+    pool = request.app.state.tsdb_pool
+    if pool is None:
+        from fastapi import HTTPException
+        raise HTTPException(503, detail="TimescaleDB not available")
+    return pool
 
 def get_buf(request: Request) -> ReadingBuffer:
     return request.app.state.buf

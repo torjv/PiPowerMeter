@@ -31,7 +31,11 @@ async def lifespan(app: FastAPI):
     cfg = load_config(_CONFIG_PATH)
     log.info("Config loaded: %d circuits, port %d", len(cfg.circuits), cfg.port)
 
-    pool = await tsdb.init_pool(cfg.timescaledb.dsn)
+    try:
+        pool = await tsdb.init_pool(cfg.timescaledb.dsn)
+    except Exception as exc:
+        log.warning("TimescaleDB unavailable at startup: %s -- readings will queue in memory", exc)
+        pool = None
 
     buf = ReadingBuffer(maxlen=cfg.buffer_maxlen)
 
@@ -53,7 +57,7 @@ async def lifespan(app: FastAPI):
 
     tasks = [
         asyncio.create_task(polling_loop(state, hw, buf, cfg)),
-        asyncio.create_task(flush_loop(buf, pool)),
+        asyncio.create_task(flush_loop(buf, pool, cfg.timescaledb.dsn)),
     ]
 
     log.info("PiPowerMeter Python backend started")
@@ -68,7 +72,8 @@ async def lifespan(app: FastAPI):
     except Exception:
         pass
     hw.close()
-    await pool.close()
+    if pool:
+        await pool.close()
     log.info("Shutdown complete")
 
 

@@ -203,11 +203,22 @@ async def polling_loop(state: DriverState, hw, buf: ReadingBuffer, cfg: AppConfi
         asyncio.create_task(mqtt_publish(circuit, result, cfg.mqtt.server))
 
 
-async def flush_loop(buf: ReadingBuffer, pool) -> None:
+async def flush_loop(buf: ReadingBuffer, pool, dsn: str) -> None:
     from . import timescaledb as tsdb
     log.info("Flush loop started (30s interval)")
     while True:
         await asyncio.sleep(30)
+
+        # Try to (re)connect if we have no pool
+        if pool is None:
+            try:
+                pool = await tsdb.init_pool(dsn)
+                log.info("TimescaleDB connection established")
+            except Exception as exc:
+                log.warning("TimescaleDB not reachable, %d readings queued: %s",
+                            buf.unflushed_count(), exc)
+                continue
+
         pending = await buf.get_unflushed()
         if not pending:
             continue
@@ -220,8 +231,9 @@ async def flush_loop(buf: ReadingBuffer, pool) -> None:
             ]
             await tsdb.flush_batch(pool, rows)
             await buf.mark_flushed(pending)
-            log.debug("Flushed %d readings to TimescaleDB", len(pending))
+            log.info("Flushed %d readings to TimescaleDB", len(pending))
         except Exception as exc:
+            pool = None  # force reconnect next cycle
             count = buf.unflushed_count()
             log.warning("TSDB flush failed (%d queued): %s", count, exc)
             if count > 10_000:
