@@ -95,9 +95,9 @@ info "Setting up virtualenv at $VENV ..."
 python3 -m venv --system-site-packages "$VENV"
 ok "Virtualenv created"
 
-info "Installing Python dependencies..."
-"$VENV/bin/pip" install --upgrade pip -q
-"$VENV/bin/pip" install -r "$APP_DIR/requirements.txt" -q
+info "Installing Python dependencies (may take 5-10 min on Pi — some packages compile from source)..."
+"$VENV/bin/pip" install --upgrade pip
+"$VENV/bin/pip" install --prefer-binary --extra-index-url https://www.piwheels.org/simple -r "$APP_DIR/requirements.txt"
 ok "Python packages installed"
 
 # Verify key imports
