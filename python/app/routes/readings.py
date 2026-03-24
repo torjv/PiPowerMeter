@@ -3,6 +3,7 @@ from __future__ import annotations
 """routes/readings.py -- /instant /power /state /cumulative /count /waveform"""
 
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -70,6 +71,7 @@ async def instant(state: DriverState = Depends(get_state), cfg: AppConfig = Depe
             load_pct=round((r.i_rms / probe.breaker) * 100, 1) if (r and probe and probe.breaker) else 0.0,
             voltage_channel=probe.voltage_channel if probe else 0,
             source_type=probe.source_type if probe else 0,
+            last_read_ts=time.time() - snap.age_ms / 1000.0,
         ))
     return InstantReadings(Readings=readings, DeviceName=cfg.device_name)
 

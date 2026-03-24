@@ -311,8 +311,8 @@ function renderReadings(instant) {
     var tbody = document.getElementById('readingsBody');
     var probeLookup = {};
     if (config) {
-        config.Circuits.forEach(function(c) {
-            if (c.Probes && c.Probes.length > 0) probeLookup[c.id] = c.Probes[0];
+        config.circuits.forEach(function(c) {
+            if (c.probes && c.probes.length > 0) probeLookup[c.id] = c.probes[0];
         });
     }
     var counts = { ok: 0, warn: 0, err: 0, zero: 0, total: 0 };
@@ -396,7 +396,7 @@ function renderReadings(instant) {
         '<div class="status-item zero">Zero: ' + counts.zero + '</div>' +
         '<div class="status-item" style="color:#888">Total: ' + counts.total +
         ' | ' + totalW.toFixed(0) + 'W</div>' +
-        '<div class="status-item" style="color:#888">Uptime: ' + (config ? config.Uptime || '?' : '?') + '</div>';
+        '<div class="status-item" style="color:#888">Uptime: ' + (config ? config.uptime || '?' : '?') + '</div>';
 }
 
 // ============================================================================
@@ -406,8 +406,8 @@ function renderCircuitTable() {
     if (!config) return;
     var tbody = document.getElementById('circuitBody');
     var html = '';
-    config.Circuits.forEach(function(c) {
-        var p = (c.Probes && c.Probes.length > 0) ? c.Probes[0] : {};
+    config.circuits.forEach(function(c) {
+        var p = (c.probes && c.probes.length > 0) ? c.probes[0] : {};
         html += circuitRow(c, p);
     });
     tbody.innerHTML = html;
@@ -418,17 +418,17 @@ function circuitRow(c, p) {
     var pId = p.id || '';
     var html = '<tr data-circuit-id="' + cId + '" data-probe-id="' + pId + '">';
     html += '<td>' + cId + '</td>';
-    html += '<td><input type="text" class="med c-name" value="' + esc(c.Name || '') + '"></td>';
-    html += '<td><input type="text" class="med c-desc" value="' + esc(c.Description || '') + '"></td>';
-    html += '<td><input type="checkbox" class="c-main"' + (c.IsMain ? ' checked' : '') + '></td>';
-    html += '<td><input type="checkbox" class="c-enabled"' + (c.Enabled ? ' checked' : '') + '></td>';
-    html += '<td>' + ctTypeSelect(p.Type) + '</td>';
-    html += '<td>' + boardSelect(p.Board) + '</td>';
-    html += '<td>' + channelSelect('c-cch', p.CurrentChannel, 16) + '</td>';
-    html += '<td>' + vchSelect(p.VoltageChannel) + '</td>';
-    html += '<td>' + sourceTypeSelect(p.SourceType) + '</td>';
-    html += '<td>' + breakerSelect(p.Breaker) + '</td>';
-    html += '<td><input type="text" class="short c-alert" value="' + esc(p.Alert || '') + '"></td>';
+    html += '<td><input type="text" class="med c-name" value="' + esc(c.name || '') + '"></td>';
+    html += '<td><input type="text" class="med c-desc" value="' + esc(c.description || '') + '"></td>';
+    html += '<td><input type="checkbox" class="c-main"' + (c.is_main ? ' checked' : '') + '></td>';
+    html += '<td><input type="checkbox" class="c-enabled"' + (c.enabled ? ' checked' : '') + '></td>';
+    html += '<td>' + ctTypeSelect(p.type) + '</td>';
+    html += '<td>' + boardSelect(p.board) + '</td>';
+    html += '<td>' + channelSelect('c-cch', p.current_channel, 16) + '</td>';
+    html += '<td>' + vchSelect(p.voltage_channel) + '</td>';
+    html += '<td>' + sourceTypeSelect(p.source_type) + '</td>';
+    html += '<td>' + breakerSelect(p.breaker) + '</td>';
+    html += '<td><input type="text" class="short c-alert" value="' + esc(p.alert || '') + '"></td>';
     html += '<td>';
     if (cId) html += '<button class="btn danger" onclick="deleteCircuit(' + cId + ',this)" title="Delete circuit and all its readings">Del</button> ';
     html += '</td>';
@@ -439,8 +439,8 @@ function circuitRow(c, p) {
 function ctTypeSelect(val) {
     if (!config) return '<select class="c-type"></select>';
     var html = '<select class="c-type">';
-    config.Probes.forEach(function(p) {
-        html += '<option value="' + esc(p.Name) + '"' + (p.Name === val ? ' selected' : '') + '>' + esc(p.Name) + '</option>';
+    config.probe_types.forEach(function(p) {
+        html += '<option value="' + esc(p.name) + '"' + (p.name === val ? ' selected' : '') + '>' + esc(p.name) + '</option>';
     });
     html += '</select>';
     return html;
@@ -497,9 +497,9 @@ function esc(s) {
 
 function addCircuit() {
     var tbody = document.getElementById('circuitBody');
-    var c = { id: '', Name: '', Description: '', IsMain: 0, Enabled: 1, Probes: [] };
-    var p = { id: '', Type: (config && config.Probes.length > 0 ? config.Probes[0].Name : ''), Board: 0,
-              CurrentChannel: 0, VoltageChannel: 0, SourceType: 1, Breaker: 16, Alert: '' };
+    var c = { id: '', name: '', description: '', is_main: 0, enabled: 1, probes: [] };
+    var p = { id: '', type: (config && config.probe_types.length > 0 ? config.probe_types[0].name : ''), board: 0,
+              current_channel: 0, voltage_channel: 0, source_type: 1, breaker: 16, alert: '' };
     tbody.insertAdjacentHTML('beforeend', circuitRow(c, p));
 }
 
@@ -507,9 +507,9 @@ function deleteCircuit(circuitId, btn) {
     if (!confirm('Delete circuit ' + circuitId + ' and ALL its readings? This is permanent.')) return;
     fetch('/deleteCircuit', {
         method: 'POST',
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        body: 'circuitId=' + circuitId
-    }).then(function(r) { return r.text(); }).then(function() {
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({circuit_id: parseInt(circuitId)})
+    }).then(function(r) { return r.json(); }).then(function() {
         flashMsg('circuitMsg', 'Circuit ' + circuitId + ' deleted');
         loadConfig();
     }).catch(function(e) { flashMsg('circuitMsg', 'Error: ' + e.message, true); });
@@ -521,19 +521,19 @@ function readCircuitTable() {
     rows.forEach(function(row) {
         var circuit = {
             id: row.dataset.circuitId || '',
-            Name: row.querySelector('.c-name').value,
-            Description: row.querySelector('.c-desc').value,
-            IsMain: row.querySelector('.c-main').checked ? 1 : 0,
-            Enabled: row.querySelector('.c-enabled').checked ? 1 : 0,
-            Probes: [{
+            name: row.querySelector('.c-name').value,
+            description: row.querySelector('.c-desc').value,
+            is_main: row.querySelector('.c-main').checked ? 1 : 0,
+            enabled: row.querySelector('.c-enabled').checked ? 1 : 0,
+            probes: [{
                 id: row.dataset.probeId || '',
-                Type: row.querySelector('.c-type').value,
-                Board: row.querySelector('.c-board').value,
-                CurrentChannel: row.querySelector('.c-cch').value,
-                VoltageChannel: row.querySelector('.c-vch').value,
-                SourceType: row.querySelector('.c-srctype').value,
-                Breaker: row.querySelector('.c-breaker').value,
-                Alert: row.querySelector('.c-alert').value
+                type: row.querySelector('.c-type').value,
+                board: parseInt(row.querySelector('.c-board').value),
+                current_channel: parseInt(row.querySelector('.c-cch').value),
+                voltage_channel: parseInt(row.querySelector('.c-vch').value),
+                source_type: parseInt(row.querySelector('.c-srctype').value),
+                breaker: parseInt(row.querySelector('.c-breaker').value),
+                alert: row.querySelector('.c-alert').value
             }]
         };
         circuits.push(circuit);
@@ -543,13 +543,12 @@ function readCircuitTable() {
 
 function saveCircuits() {
     var circuits = readCircuitTable();
-    var body = encodeObj(circuits, 'config');
     fetch('/config', {
         method: 'POST',
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        body: body
-    }).then(function(r) { return r.text(); }).then(function(text) {
-        if (text === 'success') {
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({circuits: circuits})
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        if (data.ok) {
             flashMsg('circuitMsg', 'Circuits saved successfully');
             // Reload config to get updated IDs
             setTimeout(function() { loadConfig(); }, 500);
@@ -563,12 +562,12 @@ function saveCircuits() {
 // SECTION 3: CALIBRATION SWEEP (same as debug.html)
 // ============================================================================
 function setProbe(probeId, voltageChannel, sourceType) {
-    var body = 'probeId=' + probeId + '&voltageChannel=' + voltageChannel;
-    if (sourceType !== undefined && sourceType !== null) body += '&sourceType=' + sourceType;
+    var body = {probe_id: probeId, voltage_channel: voltageChannel};
+    if (sourceType !== undefined && sourceType !== null) body.source_type = sourceType;
     return fetch('/calibrate/setprobe', {
         method: 'POST',
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        body: body
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body)
     }).then(function(r) {
         if (!r.ok) return r.json().then(function(j) { throw new Error(j.error || 'HTTP ' + r.status); });
         return r.json();
@@ -578,9 +577,9 @@ function setProbe(probeId, voltageChannel, sourceType) {
 function setCircuitEnabled(circuitId, enabled) {
     return fetch('/enabled', {
         method: 'POST',
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        body: 'config%5Bcircuit%5D=' + circuitId + '&config%5Benabled%5D=' + (enabled ? 1 : 0)
-    }).then(function(r) { return r.text(); });
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({circuit: circuitId, enabled: enabled ? 1 : 0})
+    }).then(function(r) { return r.json(); });
 }
 
 function waitForFreshReading(circuitId, afterTs, maxWaitMs) {
@@ -592,10 +591,10 @@ function waitForFreshReading(circuitId, afterTs, maxWaitMs) {
             fetch('/instant').then(function(r) { return r.json(); }).then(function(data) {
                 var reading = null;
                 for (var i = 0; i < data.Readings.length; i++) {
-                    if (data.Readings[i].id === circuitId) { reading = data.Readings[i]; break; }
+                    if (data.Readings[i].circuit_id === circuitId) { reading = data.Readings[i]; break; }
                 }
                 if (!reading) { setTimeout(poll, 1500); return; }
-                var ts = reading.timestamp[0] ? new Date(reading.timestamp[0]).getTime() : 0;
+                var ts = reading.last_read_ts ? reading.last_read_ts : 0;
                 if (ts > afterTs) resolve(reading); else setTimeout(poll, 1500);
             }).catch(function() { setTimeout(poll, 2000); });
         }
@@ -638,11 +637,11 @@ async function startCalibration() {
         selectedIds[parseInt(cb.dataset.circuitId, 10)] = true;
     });
     var circuits = [];
-    config.Circuits.forEach(function(c) {
-        if (c.Probes && c.Probes.length > 0 && c.Enabled && selectedIds[c.id]) {
+    config.circuits.forEach(function(c) {
+        if (c.probes && c.probes.length > 0 && c.enabled && selectedIds[c.id]) {
             circuits.push({
-                circuitId: c.id, name: c.Name, probeId: c.Probes[0].id,
-                originalVCh: c.Probes[0].VoltageChannel, originalSourceType: c.Probes[0].SourceType
+                circuitId: c.id, name: c.name, probeId: c.probes[0].id,
+                originalVCh: c.probes[0].VoltageChannel, originalSourceType: c.probes[0].SourceType
             });
         }
     });
@@ -680,7 +679,7 @@ async function startCalibration() {
                 var beforeTs = 0;
                 var instantData = await fetch('/instant').then(function(r) { return r.json(); });
                 for (var ri = 0; ri < instantData.Readings.length; ri++) {
-                    if (instantData.Readings[ri].id === c.circuitId) {
+                    if (instantData.Readings[ri].circuit_id === c.circuitId) {
                         var t = instantData.Readings[ri].timestamp[0];
                         beforeTs = t ? new Date(t).getTime() : 0;
                         break;
@@ -689,13 +688,13 @@ async function startCalibration() {
 
                 logCal('  Waiting for readings...', '');
                 var reading1 = await waitForFreshReading(c.circuitId, beforeTs, 60000);
-                var ts1 = new Date(reading1.timestamp[0]).getTime();
+                var ts1 = reading1.last_read_ts;
                 var reading2 = await waitForFreshReading(c.circuitId, ts1, 60000);
 
                 var result = {
                     vch: vch, label: CHANNEL_LABELS[vch],
-                    pf: reading2.pf[0] || 0, p: reading2.watts[0] || 0,
-                    q: reading2.q[0] || 0, i: reading2.amps[0] || 0, v: reading2.volts[0] || 0
+                    pf: reading2.pf || 0, p: reading2.watts || 0,
+                    q: reading2.reactive || 0, i: reading2.amps || 0, v: reading2.volts || 0
                 };
                 channelResults.push(result);
                 logCal('  VCh=' + vch + ': PF=' + result.pf.toFixed(4) + ' P=' + result.p.toFixed(1) + 'W I=' + result.i.toFixed(3) + 'A',
@@ -816,42 +815,42 @@ async function restoreOriginalCal() {
 // ============================================================================
 function renderSettingsForm() {
     if (!config) return;
-    var cfg = config.Configuration;
+    var cfg = config;
     var grid = document.getElementById('settingsGrid');
     var html = '';
 
     html += '<div class="config-section-title">General</div>';
-    html += settingRow('DeviceName', 'Device Name', cfg.DeviceName, 'wide');
-    html += settingRow('SampleTime', 'Sample Time (sec)', cfg.SampleTime, 'short');
-    html += settingRow('Port', 'HTTP Port', cfg.Port, 'short');
-    html += settingRow('VoltageScale', 'Voltage Scale', cfg.VoltageScale, 'short');
-    html += settingRow('Price', 'Cost per kWh', cfg.Price, 'short');
-    html += settingRow('Region', 'Region', cfg.Region, 'med');
+    html += settingRow('DeviceName', 'Device Name', config.device_name, 'wide');
+    html += settingRow('SampleTime', 'Sample Time (sec)', config.sample_time, 'short');
+    html += settingRow('Port', 'HTTP Port', config.port, 'short');
+    html += settingRow('VoltageScale', 'Voltage Scale', config.voltage_scale, 'short');
+    html += settingRow('Price', 'Cost per kWh', config.price_per_kwh, 'short');
+    html += settingRow('Region', 'Region', config.region, 'med');
 
     html += '<div class="config-section-title">Authentication</div>';
-    html += settingRow('UserName', 'Username', cfg.UserName, 'med');
-    html += '<label>Password</label><input type="password" class="med s-field" data-key="Password" value="' + esc(cfg.Password || '') + '">';
+    html += settingRow('UserName', 'Username', (config.auth && config.auth.username || ''), 'med');
+    html += '<label>Password</label><input type="password" class="med s-field" data-key="Password" value="' + esc((config.auth && config.auth.password || '') || '') + '">';
 
     html += '<div class="config-section-title">MQTT</div>';
-    html += settingRow('MqttServer', 'MQTT Server', cfg.MqttServer, 'wide');
-    html += settingRow('MqttOptions', 'MQTT Options (JSON)', cfg.MqttOptions, 'wide');
+    html += settingRow('MqttServer', 'MQTT Server', config.mqtt_server, 'wide');
+    html += settingRow('MqttOptions', 'MQTT Options (JSON)', '', 'wide');
 
     html += '<div class="config-section-title">Twilio SMS</div>';
-    html += settingRow('Text', 'Text Number', cfg.Text, 'med');
-    html += settingRow('Twilio', 'Twilio Number', cfg.Twilio, 'med');
-    html += settingRow('TwilioSID', 'Twilio SID', cfg.TwilioSID, 'wide');
-    html += settingRow('TwilioAuthToken', 'Twilio Auth Token', cfg.TwilioAuthToken, 'wide');
+    html += settingRow('Text', 'Text Number', '', 'med');
+    html += settingRow('Twilio', 'Twilio Number', '', 'med');
+    html += settingRow('TwilioSID', 'Twilio SID', ''SID, 'wide');
+    html += settingRow('TwilioAuthToken', 'Twilio Auth Token', ''AuthToken, 'wide');
 
     html += '<div class="config-section-title">Backup</div>';
-    html += settingRow('BackupDB', 'Backup DB Path', cfg.BackupDB, 'wide');
+    html += settingRow('BackupDB', 'Backup DB Path', '', 'wide');
 
     html += '<div class="config-section-title">System Info (read-only)</div>';
-    html += '<label>Hardware Version</label><span class="readonly">' + esc(cfg.HardwareVersion || '?') + '</span>';
-    html += '<label>Driver Version</label><span class="readonly">' + esc(cfg.DriverVersion || '?') + '</span>';
-    html += '<label>Frequency</label><span class="readonly">' + esc(config.Frequency || '?') + '</span>';
-    html += '<label>Uptime</label><span class="readonly">' + esc(config.Uptime || '?') + '</span>';
-    html += '<label>DB Rows</label><span class="readonly">' + esc(config.DatabaseRows || '?') + '</span>';
-    html += '<label>DB Size</label><span class="readonly">' + formatBytes(parseInt(config.DatabaseSize) || 0) + '</span>';
+    html += '<label>Hardware Version</label><span class="readonly">' + esc((config.hardware_version || 'N/A') || '?') + '</span>';
+    html += '<label>Driver Version</label><span class="readonly">' + esc((config.driver_version || 'N/A') || '?') + '</span>';
+    html += '<label>Frequency</label><span class="readonly">' + esc(config.frequency || '?') + '</span>';
+    html += '<label>Uptime</label><span class="readonly">' + esc(config.uptime || '?') + '</span>';
+    html += '<label>DB Rows</label><span class="readonly">' + esc((config.db_rows || 0) || '?') + '</span>';
+    html += '<label>DB Size</label><span class="readonly">' + formatBytes(parseInt(0) || 0) + '</span>';
 
     grid.innerHTML = html;
 }
@@ -865,9 +864,9 @@ function renderProbeDefTable() {
     if (!config) return;
     var tbody = document.getElementById('probeDefBody');
     var html = '';
-    config.Probes.forEach(function(p, i) {
-        html += '<tr><td><input type="text" class="pd-name" value="' + esc(p.Name) + '"></td>';
-        html += '<td><input type="text" class="pd-factor" value="' + esc(p.Factor) + '"></td>';
+    config.probe_types.forEach(function(p, i) {
+        html += '<tr><td><input type="text" class="pd-name" value="' + esc(p.name) + '"></td>';
+        html += '<td><input type="text" class="pd-factor" value="' + esc(p.scale) + '"></td>';
         html += '<td><button class="btn danger" onclick="this.closest(\'tr\').remove()">Del</button></td></tr>';
     });
     tbody.innerHTML = html;
@@ -904,23 +903,31 @@ function readSettings() {
         var factor = row.querySelector('.pd-factor').value.trim();
         if (name) probes.push({Name: name, Factor: factor});
     });
-    settings.Probes = JSON.stringify(probes);
-
-    return settings;
+    var mapped = {
+        device_name: settings.DeviceName || '',
+        sample_time: parseFloat(settings.SampleTime) || 1,
+        port: parseInt(settings.Port) || 3000,
+        voltage_scale: parseFloat(settings.VoltageScale) || 354,
+        price_per_kwh: parseFloat(settings.Price) || 0.1,
+        region: settings.Region || 'nb-NO',
+        mqtt_server: settings.MqttServer || '',
+        auth: {username: settings.UserName || '', password: settings.Password || ''},
+        probe_types: probes.map(function(p) { return {name: p.name, scale: parseFloat(p.scale) || 0}; })
+    };
+    return mapped;
 }
 
 function saveSettings() {
     var settings = readSettings();
     if (!settings) return;
 
-    var oldPort = config ? config.Configuration.Port : '3000';
-    var body = encodeObj(settings, 'config');
+    var oldPort = config ? config.port : '3000';
     fetch('/probeDef', {
         method: 'POST',
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        body: body
-    }).then(function(r) { return r.text(); }).then(function(text) {
-        if (text === 'success') {
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(settings)
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        if (data.ok) {
             flashMsg('settingsMsg', 'Settings saved');
             if (settings.Port !== oldPort) {
                 var loc = window.location;
@@ -958,7 +965,7 @@ function exportJSON() {
 function exportTOML() {
     if (!config) { alert('Config not loaded yet.'); return; }
     var lines = ['# PiPowerMeter Configuration', '# Exported: ' + new Date().toISOString(), ''];
-    var cfg = config.Configuration;
+    var cfg = config;
 
     lines.push('[Configuration]');
     var keys = ['DeviceName','SampleTime','Port','Price','VoltageScale','UserName','Password',
@@ -971,32 +978,32 @@ function exportTOML() {
     lines.push('');
 
     lines.push('# CT Sensor Definitions');
-    config.Probes.forEach(function(p) {
+    config.probe_types.forEach(function(p) {
         lines.push('[[Probes]]');
-        lines.push('Name = "' + p.Name + '"');
-        lines.push('Factor = "' + p.Factor + '"');
+        lines.push('Name = "' + p.name + '"');
+        lines.push('Factor = "' + p.scale + '"');
         lines.push('');
     });
 
     lines.push('# Circuits');
-    config.Circuits.forEach(function(c) {
+    config.circuits.forEach(function(c) {
         lines.push('[[Circuits]]');
         lines.push('id = ' + (c.id || 0));
-        lines.push('Name = "' + String(c.Name || '').replace(/"/g,'\\"') + '"');
-        lines.push('Description = "' + String(c.Description || '').replace(/"/g,'\\"') + '"');
-        lines.push('Enabled = ' + (c.Enabled ? 1 : 0));
-        lines.push('IsMain = ' + (c.IsMain ? 1 : 0));
-        if (c.Probes) {
-            c.Probes.forEach(function(p) {
+        lines.push('Name = "' + String(c.name || '').replace(/"/g,'\\"') + '"');
+        lines.push('Description = "' + String(c.description || '').replace(/"/g,'\\"') + '"');
+        lines.push('Enabled = ' + (c.enabled ? 1 : 0));
+        lines.push('IsMain = ' + (c.is_main ? 1 : 0));
+        if (c.probes) {
+            c.probes.forEach(function(p) {
                 lines.push('  [[Circuits.Probes]]');
                 lines.push('  id = ' + (p.id || 0));
-                lines.push('  Type = "' + (p.Type || '') + '"');
-                lines.push('  Board = ' + (p.Board || 0));
-                lines.push('  CurrentChannel = ' + (p.CurrentChannel || 0));
-                lines.push('  VoltageChannel = ' + (p.VoltageChannel || 0));
-                lines.push('  Breaker = ' + (p.Breaker || 0));
-                lines.push('  Alert = "' + (p.Alert || '') + '"');
-                lines.push('  SourceType = ' + (p.SourceType || 0));
+                lines.push('  Type = "' + (p.type || '') + '"');
+                lines.push('  Board = ' + (p.board || 0));
+                lines.push('  CurrentChannel = ' + (p.current_channel || 0));
+                lines.push('  VoltageChannel = ' + (p.voltage_channel || 0));
+                lines.push('  Breaker = ' + (p.breaker || 0));
+                lines.push('  Alert = "' + (p.alert || '') + '"');
+                lines.push('  SourceType = ' + (p.source_type || 0));
             });
         }
         lines.push('');
@@ -1005,7 +1012,7 @@ function exportTOML() {
     var blob = new Blob([lines.join('\n')], {type: 'text/plain'});
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'config.toml';
+    a.download = 'config.json';
     a.click();
     URL.revokeObjectURL(a.href);
 }
@@ -1046,7 +1053,7 @@ function doImport(text) {
     // Normalize: we need {Configuration, Probes, Circuits}
     // Handle both raw config and {PiPowerMeterConfig: {Configuration: ...}} wrapper
     if (parsed.PiPowerMeterConfig) parsed = parsed.PiPowerMeterConfig.Configuration || parsed.PiPowerMeterConfig;
-    if (!parsed.Circuits && !parsed.Configuration) {
+    if (!parsed.circuits && !parsed.probe_types) {
         flashMsg('importMsg', 'Invalid config: no Circuits or Configuration found', true);
         return;
     }

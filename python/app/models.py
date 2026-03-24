@@ -47,6 +47,7 @@ class Reading(BaseModel):
     pf: float
     frequency: float
     age_ms: float
+    last_read_ts: float  # Unix timestamp (seconds) of last reading
     load_pct: float
     voltage_channel: int
     source_type: int
