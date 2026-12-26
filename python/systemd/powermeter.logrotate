@@ -1,0 +1,11 @@
+# Installed as /etc/logrotate.d/powermeter
+# copytruncate: systemd keeps the log file open in append mode.
+/home/pi/powermeter.log {
+    weekly
+    maxsize 10M
+    rotate 8
+    missingok
+    notifempty
+    compress
+    copytruncate
+}

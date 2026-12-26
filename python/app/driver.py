@@ -219,7 +219,7 @@ async def polling_loop(state: DriverState, hw, buf: ReadingBuffer, cfg: AppConfi
             result = await asyncio.to_thread(hw.read_power, probe.i_factor, probe.v_factor)
             if result is not None:
                 cycle += 1
-                if cycle <= 3 or cycle % 50 == 0:
+                if cycle <= 3:  # a few at startup, enough to spot bad readings
                     log.info("Circuit %d (%s): %.1fV %.4fA %.1fW %.3fHz",
                              circuit.id, circuit.name,
                              result.v_rms, result.i_rms, result.p_ave, result.freq)
@@ -303,7 +303,7 @@ async def flush_loop(buf: ReadingBuffer, pool, dsn: str) -> None:
             ]
             await tsdb.flush_batch(pool, rows)
             await buf.mark_flushed(pending)
-            log.info("Flushed %d readings to TimescaleDB", len(pending))
+            log.debug("Flushed %d readings to TimescaleDB", len(pending))
         except Exception as exc:
             pool = None  # force reconnect next cycle
             count = buf.unflushed_count()

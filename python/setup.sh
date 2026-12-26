@@ -134,6 +134,8 @@ sudo sed -i "s|/home/pi/app/python|$APP_DIR|g" "$INSTALLED_SERVICE"
 sudo sed -i "s|/home/pi/.venv|$VENV|g" "$INSTALLED_SERVICE"
 sudo systemctl daemon-reload
 ok "Service file installed at $INSTALLED_SERVICE"
+sudo install -m 644 "$APP_DIR/systemd/powermeter.logrotate" /etc/logrotate.d/powermeter
+ok "Log rotation installed"
 
 # =============================================================================
 # 7. Test on port 3001 alongside Node.js
