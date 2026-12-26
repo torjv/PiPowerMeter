@@ -68,6 +68,7 @@ class CircuitSnapshot:
 class DriverState:
     def __init__(self, cfg: AppConfig) -> None:
         self.running: bool = True
+        self._waveform_active: bool = False
         self._lock = asyncio.Lock()
         self._snapshots: dict[int, CircuitSnapshot] = {}
         self._circuit_index: int = 0
@@ -165,42 +166,113 @@ def next_circuit(
     return (circuit, circuit.probes[0])
 
 
-async def mqtt_publish(circuit, result, mqtt_server: str) -> None:
-    if not mqtt_server or result is None:
+def _parse_mqtt_server(server: str) -> tuple[str, int]:
+    """Parse 'host', 'host:port', or 'scheme://host:port' into (host, port)."""
+    s = server.strip()
+    # Strip any scheme (mqtt://, http://, etc.)
+    if "://" in s:
+        s = s.split("://", 1)[1]
+    # Strip any trailing path
+    s = s.split("/")[0]
+    if ":" in s:
+        host, port_str = s.rsplit(":", 1)
+        try:
+            return host, int(port_str)
+        except ValueError:
+            pass
+    return s, 1883
+
+
+async def mqtt_publish(circuit, result, mqtt_cfg) -> None:
+    server = mqtt_cfg.server if hasattr(mqtt_cfg, "server") else str(mqtt_cfg)
+    if not server or result is None:
         return
     try:
         import aiomqtt
+        host, port = _parse_mqtt_server(server)
+        topic_base = (mqtt_cfg.topic if hasattr(mqtt_cfg, "topic") else "powermeter") or "powermeter"
         payload = json.dumps({
             "circuit_id": circuit.id, "name": circuit.name,
             "p": result.p_ave, "i": result.i_rms, "v": result.v_rms,
             "pf": result.pf, "f": result.freq,
         })
-        async with aiomqtt.Client(mqtt_server) as client:
-            await client.publish("powermeter/" + str(circuit.id), payload)
+        async with aiomqtt.Client(host, port=port) as client:
+            await client.publish(topic_base + "/" + str(circuit.id), payload)
     except Exception as exc:
-        log.debug("MQTT publish failed: %s", exc)
+        log.warning("MQTT publish failed (%s): %s", server, exc)
 
 
 async def polling_loop(state: DriverState, hw, buf: ReadingBuffer, cfg: AppConfig) -> None:
     log.info("Polling loop started")
+    cycle = 0
     while state.running:
-        circuit, probe = next_circuit(state, cfg)
-        if circuit is None:
-            await asyncio.sleep(1.0)
+        # Pause during ISR waveform capture so the SPI bus is free
+        if state._waveform_active:
+            await asyncio.sleep(0.05)
             continue
-        hw.set_circuit(probe.board, probe.current_channel, probe.voltage_channel)
-        result = await asyncio.to_thread(hw.read_power, probe.i_factor, probe.v_factor)
-        if result is not None and not (40 <= result.freq <= 70):
-            result = None
-        raw_p, raw_i, raw_q = apply_source_type_clamp(probe, result)
-        state.update(circuit.id, result)
+        try:
+            circuit, probe = next_circuit(state, cfg)
+            if circuit is None:
+                await asyncio.sleep(1.0)
+                continue
+            hw.set_circuit(probe.board, probe.current_channel, probe.voltage_channel)
+            result = await asyncio.to_thread(hw.read_power, probe.i_factor, probe.v_factor)
+            if result is not None:
+                cycle += 1
+                if cycle <= 3 or cycle % 50 == 0:
+                    log.info("Circuit %d (%s): %.1fV %.4fA %.1fW %.3fHz",
+                             circuit.id, circuit.name,
+                             result.v_rms, result.i_rms, result.p_ave, result.freq)
+            raw_p, raw_i, raw_q = apply_source_type_clamp(probe, result)
+            state.update(circuit.id, result)
+        except Exception as exc:
+            log.error("Polling loop error: %s", exc, exc_info=True)
+            await asyncio.sleep(1.0)
         if result is not None:
             await buf.append(BufferedReading(
                 time=datetime.now(timezone.utc), circuit_id=circuit.id,
                 i=result.i_rms, v=result.v_rms, p=result.p_ave, q=result.q_ave,
                 pf=result.pf, f=result.freq, p_raw=raw_p, i_raw=raw_i, q_raw=raw_q,
             ))
-        asyncio.create_task(mqtt_publish(circuit, result, cfg.mqtt.server))
+        asyncio.create_task(mqtt_publish(circuit, result, cfg.mqtt))
+
+
+async def capture_waveform(
+    state: DriverState,
+    hw,
+    cfg: AppConfig,
+    circuit_id: int,
+    max_samples: int = 4000,
+    timeout_ms: int = 1500,
+):
+    """Pause the polling loop, select the circuit, capture a waveform, resume.
+
+    Returns a WaveformResult or None.  Raises ValueError for unknown circuit_id.
+    """
+    from .hardware.cs5463 import WaveformResult
+
+    circuit = cfg.circuit_by_id(circuit_id)
+    if circuit is None or not circuit.probes:
+        raise ValueError(f"Circuit {circuit_id} not found or has no probes")
+    probe = circuit.probes[0]
+
+    state._waveform_active = True
+    try:
+        # Wait for any in-progress read_power() call to finish.
+        # read_power() blocks for ~cfg.sample_time seconds; add 1.5 s margin.
+        await asyncio.sleep(cfg.sample_time + 1.5)
+        hw.set_circuit(probe.board, probe.current_channel, probe.voltage_channel)
+        result: Optional[WaveformResult] = await asyncio.to_thread(
+            hw.read_waveform,
+            probe.i_factor,
+            probe.v_factor,
+            max_samples,
+            timeout_ms,
+        )
+    finally:
+        state._waveform_active = False
+
+    return result
 
 
 async def flush_loop(buf: ReadingBuffer, pool, dsn: str) -> None:

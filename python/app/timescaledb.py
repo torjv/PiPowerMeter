@@ -10,7 +10,7 @@ import asyncpg
 log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# DDL — idempotent on an existing TimescaleDB
+# DDL â€” idempotent on an existing TimescaleDB
 # ---------------------------------------------------------------------------
 
 _CREATE_TABLE = """
@@ -78,7 +78,7 @@ async def flush_batch(pool: asyncpg.Pool, rows: list[dict[str, Any]]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Read — history
+# Read â€” history
 # ---------------------------------------------------------------------------
 
 # Maps groupBy string to TimescaleDB time_bucket interval

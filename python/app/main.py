@@ -54,6 +54,7 @@ async def lifespan(app: FastAPI):
     app.state.tsdb_pool = pool
     app.state.buf = buf
     app.state.driver_state = state
+    app.state.hw = hw
 
     tasks = [
         asyncio.create_task(polling_loop(state, hw, buf, cfg)),

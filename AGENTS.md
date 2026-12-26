@@ -570,3 +570,91 @@ sudo systemctl enable --now powermeter
   for any blocking call (including SPI reads).
 - `config.json` is written atomically (temp file + os.replace). Do not use open(..., "w")
   directly -- use `save_config()` from `config.py`.
+- Do not change POST request body field names or response field names. configure.html
+  and any external consumers expect snake_case JSON (e.g. `circuit_id`, `probe_id`,
+  `voltage_channel`). The old Node.js URL-encoded PascalCase names are gone.
+- Do not write Python source files from Windows via SSHFS -- they may silently embed
+  Windows-1252 bytes (e.g. `0x97` em-dash) which cause `SyntaxError` on the Pi.
+  Use the SCP pattern instead (see *File Writes from Windows* below).
+
+### API field names — snake_case JSON throughout
+
+All Python backend endpoints use snake_case field names and JSON bodies.
+There is no URL-encoded form data. Every POST sends `Content-Type: application/json`.
+
+Key field mappings from old Node.js PascalCase to Python snake_case:
+
+| Old (Node.js) | New (Python) |
+|---|---|
+| `config.Configuration` | `config` (top-level object) |
+| `config.Circuits` | `config.circuits` |
+| `config.Probes` | `config.probe_types` |
+| `c.Name`, `c.IsMain`, `c.Enabled` | `c.name`, `c.is_main`, `c.enabled` |
+| `p.Type`, `p.Board`, `p.SourceType` | `p.type`, `p.board`, `p.source_type` |
+| `p.CurrentChannel`, `p.VoltageChannel` | `p.current_channel`, `p.voltage_channel` |
+| `cfg.DeviceName`, `cfg.SampleTime` | `config.device_name`, `config.sample_time` |
+| `cfg.VoltageScale`, `cfg.Price` | `config.voltage_scale`, `config.price_per_kwh` |
+
+POST body fields:
+
+| Endpoint | Old body | New body |
+|---|---|---|
+| `POST /config` | form-encoded `config[...]` | `{"circuits": [...]}` |
+| `POST /deleteCircuit` | `circuitId=N` | `{"circuit_id": N}` |
+| `POST /enabled` | `config[circuit]=N&config[enabled]=0` | `{"circuit": N, "enabled": 0}` |
+| `POST /calibrate/setprobe` | `probeId=N&voltageChannel=V` | `{"probe_id": N, "voltage_channel": V}` |
+| `POST /probeDef` | form-encoded settings | snake_case JSON object |
+
+The `/instant` response includes `last_read_ts` (Unix timestamp seconds, float) per reading.
+This replaces the old `reading.timestamp[0]` array-indexed approach.
+
+### TimescaleDB startup resilience
+
+The app starts normally even if TimescaleDB is unreachable at startup.
+In `main.py` lifespan, `init_pool()` is called inside `try/except`:
+- On success: `app.state.tsdb_pool` is an `asyncpg.Pool`
+- On failure: `app.state.tsdb_pool = None`, warning logged
+
+The `flush_loop` task (in `driver.py`) checks every 30 seconds:
+1. If `pool is None`: attempts to reconnect. On success, proceeds to flush.
+   On failure: logs warning with unflushed count, continues.
+2. On flush error: sets `pool = None` to force reconnect next cycle.
+
+Route handlers that need TSDB (e.g. `GET /power`, `GET /cumulative`) call `get_pool()`
+which raises `HTTP 503` if the pool is `None`. `/instant` and `/state` work from
+in-memory state only and never touch TSDB.
+
+If TSDB is down for >70 minutes the ring buffer (50k entries at ~1 reading/sec) will
+start dropping the oldest readings. A warning is logged at 10k unflushed.
+
+### configure.html — Python-native API
+
+`public/configure.html` has been transformed to use the Python API directly.
+It is **not** the Node.js version. Key changes from the Node.js configure.html:
+- All GET /config field references use snake_case (e.g. `config.circuits`, `c.is_main`)
+- All POST requests send JSON, not URL-encoded form data
+- `readCircuitTable()` returns snake_case objects with `parseInt()` on numeric fields
+- `readSettings()` maps form fields to a snake_case object (no separate `probes` form encoding)
+- Calibration uses `reading.last_read_ts` (not `reading.timestamp[0]`) and
+  unwrapped scalars (`reading2.watts`, not `reading2.watts[0]`)
+
+The transformation was applied by `memory/fix_configure.py` (stored in claude memory
+directory). If you need to re-apply it, use the SCP pattern below.
+
+### File writes from Windows (SCP pattern)
+
+The Pi filesystem is mounted on Windows via SSHFS at `G:\`. The SSHFS driver returns
+`EPERM` for the Write tool (O_CREAT), and writes via heredoc may embed Windows-1252
+bytes that corrupt Python source files.
+
+**Definitive file-write pattern for AI agents:**
+
+```
+1. Write the file locally with the Write tool (e.g. C:\Users\...\AppData\Local\Temp\fix.py)
+2. scp the local file to the Pi:  scp /path/to/fix.py pi@powerpi:/tmp/
+3. Run it:  ssh pi@powerpi "python3 /tmp/fix.py"
+```
+
+This avoids all heredoc quoting issues and guarantees pure UTF-8 content on the Pi.
+When writing Python scripts that patch files, use `sq = chr(39)` instead of literal
+single quotes inside strings to avoid escaping nightmares.

@@ -21,7 +21,8 @@ class TimescaleConfig(BaseModel):
 
 
 class MqttConfig(BaseModel):
-    server: str = ""
+    server: str = ""   # host, host:port, or mqtt://host:port
+    topic: str = "powermeter"  # base topic; messages published to <topic>/<circuit_id>
 
 
 class TwilioConfig(BaseModel):
@@ -34,6 +35,13 @@ class TwilioConfig(BaseModel):
 class ProbeTypeConfig(BaseModel):
     name: str
     scale: float
+
+
+class BreakerTypeConfig(BaseModel):
+    name: str              # e.g. "B16", "C20"
+    amps: int              # rated current
+    curve: str = "B"       # trip curve: B (3-5x), C (5-10x), D (10-20x)
+    inrush_factor: float = 5.0  # expected max inrush multiplier
 
 
 class ProbeConfig(BaseModel):
@@ -66,6 +74,8 @@ class CircuitConfig(BaseModel):
 # ---------------------------------------------------------------------------
 
 class AppConfig(BaseModel):
+    model_config = {"extra": "ignore"}
+
     port: int = 3000
     device_name: str = ""
     sample_time: int = 1          # seconds per IC conversion cycle
@@ -78,14 +88,15 @@ class AppConfig(BaseModel):
     mqtt: MqttConfig = Field(default_factory=MqttConfig)
     twilio: TwilioConfig = Field(default_factory=TwilioConfig)
     probe_types: list[ProbeTypeConfig] = Field(default_factory=list)
+    breaker_types: list[BreakerTypeConfig] = Field(default_factory=list)
     circuits: list[CircuitConfig] = Field(default_factory=list)
 
     def resolve_factors(self, voltage_scale: float | None = None) -> None:
         vs = voltage_scale if voltage_scale is not None else self.voltage_scale
         for circuit in self.circuits:
             for probe in circuit.probes:
-                probe.v_factor = vs / 32768.0
-                probe.i_factor = self.probe_type_scale(probe.type) / 32768.0
+                probe.v_factor = vs
+                probe.i_factor = self.probe_type_scale(probe.type)
 
     def probe_type_scale(self, type_name: str) -> float:
         for pt in self.probe_types:
@@ -127,11 +138,16 @@ def load_config(path: str | Path | None = None) -> AppConfig:
 
 
 def save_config(cfg: AppConfig, path: str | Path | None = None) -> None:
-    """Atomic write: temp file then os.replace() to prevent corruption."""
+    """Atomic write: temp file then os.replace() to prevent corruption.
+    Keeps one rolling backup (.json.bak) of the previous config."""
     p = Path(path) if path else _CONFIG_PATH
     tmp = p.with_suffix(".json.tmp")
+    bak = p.with_suffix(".json.bak")
     # Exclude internal-only fields from persisted JSON
     data = cfg.model_dump(exclude={"circuits": {"__all__": {"probes": {"__all__": {"i_factor", "v_factor"}}}}})
     with open(tmp, "w") as f:
         json.dump(data, f, indent=2)
+    if p.exists():
+        import shutil
+        shutil.copy2(p, bak)
     os.replace(tmp, p)

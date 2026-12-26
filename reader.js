@@ -50,6 +50,10 @@ process.on('message', function (data) {
             data.Frequency = driver.Frequency();
         }
 
-        process.send({ "Data": data });
+        try {
+            process.send({ "Data": data });
+        } catch (e) {
+            // Ignore EPIPE if parent disconnected
+        }
     }
 });

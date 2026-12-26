@@ -174,9 +174,49 @@ async def count(
 
 
 # ---------------------------------------------------------------------------
-# /waveform (Phase 2 -- returns 501 until C extension is built)
+# /waveform (Phase 2 -- ISR waveform capture via cs5463_isr C extension)
 # ---------------------------------------------------------------------------
 
+def get_hw(request: Request):
+    return request.app.state.hw
+
+
 @router.get("/waveform")
-async def waveform(circuitId: int = Query(...)):
-    raise HTTPException(status_code=501, detail="Waveform capture not yet implemented (Phase 2)")
+async def waveform(
+    circuitId: int = Query(...),
+    maxSamples: int = Query(4000, ge=1, le=4000),
+    timeoutMs: int = Query(3000, ge=500, le=10000),
+    state: DriverState = Depends(get_state),
+    cfg: AppConfig = Depends(get_cfg),
+    hw=Depends(get_hw),
+):
+    from ..driver import capture_waveform
+    from ..hardware.cs5463 import _ISR_AVAILABLE
+
+    if not _ISR_AVAILABLE:
+        raise HTTPException(status_code=503, detail="cs5463_isr extension not built — run app/python/app/hardware/cs5463_ext/build.sh on the Pi")
+
+    try:
+        result = await capture_waveform(state, hw, cfg, circuitId, maxSamples, timeoutMs)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+    if result is None:
+        raise HTTPException(status_code=504, detail="Waveform capture timed out or failed")
+
+    # Convert raw 24-bit integers to physical units for the response
+    i_scale = result.i_factor / 0x7FFFFF
+    v_scale = result.v_factor / 0x7FFFFF
+    return {
+        "circuit_id": circuitId,
+        "n_samples": result.n_samples,
+        "sample_rate_hz": result.sample_rate_hz,
+        "i_factor": result.i_factor,
+        "v_factor": result.v_factor,
+        "i_raw": result.i_raw,
+        "v_raw": result.v_raw,
+        "ts_ns": result.ts_ns,
+        # Physical values (amps / volts) scaled from raw
+        "i_phys": [round(x * i_scale, 5) for x in result.i_raw],
+        "v_phys": [round(x * v_scale, 3) for x in result.v_raw],
+    }

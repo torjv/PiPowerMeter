@@ -216,10 +216,12 @@ app.get('/powermeter.db', function (req, res) {
     db.lockWrites(true);
     res.sendFile(fileName, options, function (err) {
         db.lockWrites(false);
-        if (err)
-            next(err);
-        else
+        if (err) {
+            if (!res.headersSent) next(err);
+            else console.log('Error sending powermeter.db:', err.message);
+        } else {
             console.log('Sent:', fileName);
+        }
     });
 });
 
@@ -564,16 +566,23 @@ app.get('/debuglog', function (req, res) {
     });
 });
 
-app.get('/log', function (req, res) {
-    var fs = require('fs');
+app.get('/log', function (req, res, next) {
     var logPath = require('path').join(require('os').homedir(), 'nodejs.err.log');
-
-    fs.readFile(logPath, 'utf8', function (err, data) {
-        if (err) {
-            return res.status(404).send('Log file not found: ' + logPath);
+    
+    var options = {
+        headers: {
+            'x-timestamp': Date.now(),
+            'x-sent': true
         }
-        res.set('Content-Type', 'text/plain');
-        res.send(data);
+    };
+
+    res.sendFile(logPath, options, function (err) {
+        if (err) {
+            if (!res.headersSent) next(err);
+            else console.log('Error sending log:', err.message);
+        } else {
+            console.log('Sent:', logPath);
+        }
     });
 });
 
@@ -589,10 +598,12 @@ app.get('/', function (req, res, next) {
 
     var fileName = "usage.html";
     res.sendFile(fileName, options, function (err) {
-        if (err)
-            next(err);
-        else
+        if (err) {
+            if (!res.headersSent) next(err);
+            else console.log('Error sending usage.html:', err.message);
+        } else {
             console.log('Sent:', fileName);
+        }
     });
 
 });

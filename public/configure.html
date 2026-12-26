@@ -77,6 +77,21 @@
         .msg { padding: 4px 8px; border-radius: 3px; font-size: 12px; }
         .msg.ok { background: #1e5c2e; color: #6bff8e; }
         .msg.err { background: #5c1e1e; color: #ff6b6b; }
+
+        /* Waveform modal */
+        #waveModal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75);
+                     z-index: 1000; align-items: center; justify-content: center; }
+        #waveModal.open { display: flex; }
+        #waveCard { background: #16213e; border: 1px solid #00d4ff; border-radius: 6px;
+                    padding: 12px 16px; width: min(760px, 96vw); }
+        #waveTitle { color: #00d4ff; font-weight: bold; margin-bottom: 4px; font-size: 13px; }
+        #waveInfo  { color: #888; font-size: 11px; margin-bottom: 8px; }
+        #waveCanvas { display: block; width: 100%; height: 220px; background: #0d1117;
+                      border-radius: 3px; border: 1px solid #333; }
+        #waveError { color: #ff6b6b; font-size: 12px; padding: 8px 0; }
+        .wave-legend { font-size: 11px; margin-top: 6px; display: flex; gap: 16px; }
+        .wave-legend span { display: inline-flex; align-items: center; gap: 4px; }
+        .wave-swatch { display: inline-block; width: 24px; height: 3px; border-radius: 2px; }
     </style>
 </head>
 <body>
@@ -87,6 +102,11 @@
     <div class="section">
         <h2 class="open" onclick="toggleSection(this)">Live Readings</h2>
         <div class="section-body open">
+            <div id="voltSummary" style="margin-bottom:8px;font-size:13px;color:#e0e0e0;">
+                <span style="margin-right:16px;">L1-L3: <span id="v0" style="color:#00d4ff;font-weight:bold;">--</span> V</span>
+                <span style="margin-right:16px;">L2-L3: <span id="v2" style="color:#00d4ff;font-weight:bold;">--</span> V</span>
+                <span>L1-L2: <span id="v3" style="color:#00d4ff;font-weight:bold;">--</span> V</span>
+            </div>
             <div class="toolbar">
                 <button class="btn" onclick="refresh()">Refresh Now</button>
                 <label><input type="checkbox" id="autoRefresh" checked> Auto-refresh (3s)</label>
@@ -96,13 +116,13 @@
                     <th><input type="checkbox" id="calSelectAll" checked title="Select all for calibration"></th>
                     <th>ID</th><th>Name</th><th>En</th><th>VCh</th><th>Phase</th>
                     <th>V</th><th>I</th><th>P (W)</th><th>Q (VAR)</th><th>PF</th><th>PF Bar</th>
-                    <th>Hz</th><th>Breaker</th><th>Load%</th><th>SrcType</th><th>Diagnosis</th><th>Age(s)</th>
+                    <th>Hz</th><th>Breaker</th><th>Load%</th><th>SrcType</th><th>Diagnosis</th><th>Age(s)</th><th>Wave</th>
                 </tr></thead>
                 <tbody id="readingsBody"></tbody>
                 <tfoot id="readingsFoot"></tfoot>
             </table>
             <div class="legend">
-                PF: |PF| &gt; 0.85 = OK (green), 0.5-0.85 = suspect (yellow), &lt; 0.5 = wrong VCh (red), I=0+P=0 = idle (grey)
+                PF: I &lt; 1A = no diagnosis (grey) · |PF| &gt; 0.85 = OK (green) · 0.5–0.85 = suspect (yellow) · &lt; 0.5 = wrong VCh (red)
             </div>
         </div>
     </div>
@@ -161,8 +181,22 @@
                     <button class="btn" onclick="addProbeDef()">+ Add Sensor Type</button>
                 </div>
                 <table class="probe-def-table" id="probeDefTable">
-                    <thead><tr><th>Sensor Name</th><th>Scale Factor</th><th>Actions</th></tr></thead>
+                    <thead><tr><th>Sensor Name</th><th>Scale Factor (A full-scale)</th><th>Actions</th></tr></thead>
                     <tbody id="probeDefBody"></tbody>
+                </table>
+            </div>
+            <div style="margin-top:12px;">
+                <h3 style="color:#00d4ff; font-size:13px; margin-bottom:6px;">Breaker Definitions</h3>
+                <div class="legend" style="margin-bottom:6px;">
+                    Curve B: trip at 3-5× rated (residential). C: 5-10× (motor/transformer). D: 10-20× (high-inrush).
+                    Inrush factor = expected peak multiplier for alerts/analysis.
+                </div>
+                <div class="toolbar">
+                    <button class="btn" onclick="addBreakerDef()">+ Add Breaker Type</button>
+                </div>
+                <table class="probe-def-table" id="breakerDefTable">
+                    <thead><tr><th>Name</th><th>Amps</th><th>Curve</th><th>Inrush Factor</th><th>Actions</th></tr></thead>
+                    <tbody id="breakerDefBody"></tbody>
                 </table>
             </div>
         </div>
@@ -174,7 +208,6 @@
         <div class="section-body" id="importExportSection">
             <div class="toolbar">
                 <button class="btn" onclick="exportJSON()">Export JSON</button>
-                <button class="btn" onclick="exportTOML()">Export TOML</button>
                 <label class="btn" style="display:inline-block;">Import File
                     <input type="file" id="importFile" accept=".json,.toml,.txt" style="display:none;" onchange="importFile(event)">
                 </label>
@@ -194,6 +227,25 @@
                 <label>Lines: <input type="number" id="logLines" value="200" class="short"></label>
             </div>
             <pre id="logContent">Click "Refresh Log" to load...</pre>
+        </div>
+    </div>
+
+    <!-- Waveform modal -->
+    <div id="waveModal">
+        <div id="waveCard">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;">
+                <div>
+                    <div id="waveTitle"></div>
+                    <div id="waveInfo"></div>
+                    <div id="waveError"></div>
+                </div>
+                <button class="btn" onclick="closeWaveform()" style="margin:0;padding:2px 8px;">&#x2715;</button>
+            </div>
+            <canvas id="waveCanvas"></canvas>
+            <div class="wave-legend">
+                <span><span class="wave-swatch" style="background:#00d4ff"></span>Voltage (V, left axis)</span>
+                <span><span class="wave-swatch" style="background:#ffb347"></span>Current (A, right axis)</span>
+            </div>
         </div>
     </div>
 
@@ -284,6 +336,7 @@ function loadConfig() {
         renderCircuitTable();
         renderSettingsForm();
         renderProbeDefTable();
+        renderBreakerDefTable();
         return data;
     });
 }
@@ -328,24 +381,23 @@ function renderReadings(instant) {
 
     var html = '';
     instant.Readings.forEach(function(r) {
-        var probe = probeLookup[r.id] || {};
-        var w = r.watts[0] || 0;
-        var amp = r.amps[0] || 0;
-        var pf = r.pf[0] || 0;
-        var q = r.q[0] || 0;
-        var v = r.volts[0] || 0;
-        var f = r.f[0] || 0;
-        var ts = r.timestamp[0] ? new Date(r.timestamp[0]) : null;
-        var ageSec = ts ? Math.round((now - ts) / 1000) : '?';
-        var sourceType = probe.SourceType !== undefined ? probe.SourceType : '?';
-        var vch = probe.VoltageChannel !== undefined ? probe.VoltageChannel : '?';
+        var probe = probeLookup[r.circuit_id] || {};
+        var w = r.watts || 0;
+        var amp = r.amps || 0;
+        var pf = r.pf || 0;
+        var q = r.reactive || 0;
+        var v = r.volts || 0;
+        var f = r.frequency || 0;
+        var ageSec = r.age_ms != null ? Math.round(r.age_ms / 1000) : '?';
+        var sourceType = r.source_type != null ? r.source_type : '?';
+        var vch = r.voltage_channel != null ? r.voltage_channel : '?';
 
         totalW += w;
         totalI += amp;
 
         var diag = '', rowClass = '';
-        if (amp === 0 && w === 0) {
-            diag = sourceType == 1 || sourceType == 3 ? 'Zero (clamped/idle)' : 'Zero (idle)';
+        if (amp < 1.0) {
+            diag = amp === 0 ? (sourceType == 1 || sourceType == 3 ? 'Zero (clamped/idle)' : 'Zero (idle)') : 'Low current (PF n/a)';
             rowClass = 'zero'; counts.zero++;
         } else if (Math.abs(pf) < 0.5) {
             diag = 'BAD PF - wrong VCh?';
@@ -360,34 +412,35 @@ function renderReadings(instant) {
 
         var pfWidth = Math.round(Math.abs(pf) * 100);
         var pfColor = rowClass === 'ok' ? '#6bff8e' : rowClass === 'warn' ? '#ffb347' : rowClass === 'err' ? '#ff6b6b' : '#666';
-        var isChecked = hadPrev ? (prevChecked[r.id] !== false) : true;
+        var isChecked = hadPrev ? (prevChecked[r.circuit_id] !== false) : true;
 
         html += '<tr class="' + rowClass + '">';
-        html += '<td><input type="checkbox" class="cal-check" data-circuit-id="' + r.id + '"' + (isChecked ? ' checked' : '') + '></td>';
-        html += '<td>' + r.id + '</td>';
+        html += '<td><input type="checkbox" class="cal-check" data-circuit-id="' + r.circuit_id + '"' + (isChecked ? ' checked' : '') + '></td>';
+        html += '<td>' + r.circuit_id + '</td>';
         html += '<td>' + r.name + '</td>';
         html += '<td>' + (r.enabled ? 'Y' : 'N') + '</td>';
         html += '<td>' + vch + '</td>';
-        html += '<td>' + (r.vc[0] || '') + '</td>';
+        html += '<td>' + (CHANNEL_LABELS[vch] || vch) + '</td>';
         html += '<td>' + v.toFixed(1) + '</td>';
         html += '<td>' + amp.toFixed(3) + '</td>';
         html += '<td>' + w.toFixed(1) + '</td>';
         html += '<td>' + q.toFixed(1) + '</td>';
         html += '<td>' + pf.toFixed(4) + '</td>';
         html += '<td><div class="pf-bar" style="width:' + pfWidth + 'px;background:' + pfColor + '"></div> ' + pfWidth + '%</td>';
-        html += '<td>' + f.toFixed(2) + '</td>';
-        html += '<td>' + (r.breaker[0] || '') + 'A</td>';
-        html += '<td>' + (r.load[0] * 100).toFixed(1) + '%</td>';
+        html += '<td>' + f.toFixed(3) + '</td>';
+        html += '<td>' + (probe.breaker || '') + 'A</td>';
+        html += '<td>' + (r.load_pct || 0).toFixed(1) + '%</td>';
         html += '<td>' + (SOURCE_TYPES[sourceType] || sourceType) + '</td>';
         html += '<td>' + diag + '</td>';
         html += '<td>' + ageSec + '</td>';
+        html += '<td><button class="btn" style="padding:1px 6px;margin:0;font-size:11px;" onclick="showWaveform(' + r.circuit_id + ',\'' + r.name.replace(/'/g,'') + '\')">~</button></td>';
         html += '</tr>';
     });
     tbody.innerHTML = html;
 
     document.getElementById('readingsFoot').innerHTML =
         '<tr><td colspan="8" style="text-align:right;">Total:</td><td>' + totalW.toFixed(1) + '</td>' +
-        '<td colspan="9"></td></tr>';
+        '<td colspan="10"></td></tr>';
 
     document.getElementById('statusBar').innerHTML =
         '<div class="status-item ok">OK: ' + counts.ok + '</div>' +
@@ -397,6 +450,20 @@ function renderReadings(instant) {
         '<div class="status-item" style="color:#888">Total: ' + counts.total +
         ' | ' + totalW.toFixed(0) + 'W</div>' +
         '<div class="status-item" style="color:#888">Uptime: ' + (config ? config.uptime || '?' : '?') + '</div>';
+
+    updateVoltageSummary(instant.Readings);
+}
+
+function updateVoltageSummary(readings) {
+    var vmap = {};
+    readings.forEach(function(r) {
+        var ch = r.voltage_channel;
+        if (ch != null && !(ch in vmap) && r.volts) vmap[ch] = r.volts;
+    });
+    [0, 2, 3].forEach(function(ch) {
+        var el = document.getElementById('v' + ch);
+        if (el) el.textContent = (vmap[ch] != null) ? vmap[ch].toFixed(1) : '--';
+    });
 }
 
 // ============================================================================
@@ -641,7 +708,7 @@ async function startCalibration() {
         if (c.probes && c.probes.length > 0 && c.enabled && selectedIds[c.id]) {
             circuits.push({
                 circuitId: c.id, name: c.name, probeId: c.probes[0].id,
-                originalVCh: c.probes[0].VoltageChannel, originalSourceType: c.probes[0].SourceType
+                originalVCh: c.probes[0].voltage_channel, originalSourceType: c.probes[0].source_type
             });
         }
     });
@@ -824,33 +891,26 @@ function renderSettingsForm() {
     html += settingRow('SampleTime', 'Sample Time (sec)', config.sample_time, 'short');
     html += settingRow('Port', 'HTTP Port', config.port, 'short');
     html += settingRow('VoltageScale', 'Voltage Scale', config.voltage_scale, 'short');
+    html += '<label style="color:#888;text-align:right">Calibrate from measured V</label>' +
+            '<span style="display:flex;gap:4px;align-items:center">' +
+            '<input type="text" class="short" id="measuredVoltage" placeholder="e.g. 235">' +
+            '<button class="btn" onclick="calcVoltageScale()">Calculate</button>' +
+            '</span>';
     html += settingRow('Price', 'Cost per kWh', config.price_per_kwh, 'short');
     html += settingRow('Region', 'Region', config.region, 'med');
 
     html += '<div class="config-section-title">Authentication</div>';
     html += settingRow('UserName', 'Username', (config.auth && config.auth.username || ''), 'med');
-    html += '<label>Password</label><input type="password" class="med s-field" data-key="Password" value="' + esc((config.auth && config.auth.password || '') || '') + '">';
+    html += '<label>Password</label><input type="password" class="med s-field" data-key="Password" value="' + esc((config.auth && config.auth.password) || '') + '">';
 
     html += '<div class="config-section-title">MQTT</div>';
-    html += settingRow('MqttServer', 'MQTT Server', config.mqtt_server, 'wide');
-    html += settingRow('MqttOptions', 'MQTT Options (JSON)', '', 'wide');
-
-    html += '<div class="config-section-title">Twilio SMS</div>';
-    html += settingRow('Text', 'Text Number', '', 'med');
-    html += settingRow('Twilio', 'Twilio Number', '', 'med');
-    html += settingRow('TwilioSID', 'Twilio SID', ''SID, 'wide');
-    html += settingRow('TwilioAuthToken', 'Twilio Auth Token', ''AuthToken, 'wide');
-
-    html += '<div class="config-section-title">Backup</div>';
-    html += settingRow('BackupDB', 'Backup DB Path', '', 'wide');
+    html += settingRow('MqttServer', 'MQTT Server (host or host:port)', config.mqtt_server || '', 'wide');
+    html += settingRow('MqttTopic', 'MQTT Base Topic', config.mqtt_topic || 'powermeter', 'med');
 
     html += '<div class="config-section-title">System Info (read-only)</div>';
-    html += '<label>Hardware Version</label><span class="readonly">' + esc((config.hardware_version || 'N/A') || '?') + '</span>';
-    html += '<label>Driver Version</label><span class="readonly">' + esc((config.driver_version || 'N/A') || '?') + '</span>';
-    html += '<label>Frequency</label><span class="readonly">' + esc(config.frequency || '?') + '</span>';
-    html += '<label>Uptime</label><span class="readonly">' + esc(config.uptime || '?') + '</span>';
-    html += '<label>DB Rows</label><span class="readonly">' + esc((config.db_rows || 0) || '?') + '</span>';
-    html += '<label>DB Size</label><span class="readonly">' + formatBytes(parseInt(0) || 0) + '</span>';
+    html += '<label>Frequency</label><span class="readonly">' + esc(config.frequency != null ? config.frequency + ' Hz' : '?') + '</span>';
+    html += '<label>Uptime</label><span class="readonly">' + esc(config.uptime != null ? config.uptime + ' s' : '?') + '</span>';
+    html += '<label>Version</label><span class="readonly">' + esc(config.version || '?') + '</span>';
 
     grid.innerHTML = html;
 }
@@ -880,6 +940,35 @@ function addProbeDef() {
         '<td><button class="btn danger" onclick="this.closest(\'tr\').remove()">Del</button></td></tr>');
 }
 
+function renderBreakerDefTable() {
+    if (!config) return;
+    var tbody = document.getElementById('breakerDefBody');
+    var html = '';
+    (config.breaker_types || []).forEach(function(b) {
+        html += breakerDefRow(b.name, b.amps, b.curve, b.inrush_factor);
+    });
+    tbody.innerHTML = html;
+}
+
+function breakerDefRow(name, amps, curve, inrush) {
+    var curves = ['B','C','D'];
+    var curveOpts = curves.map(function(c) {
+        return '<option value="' + c + '"' + (c === curve ? ' selected' : '') + '>' + c + '</option>';
+    }).join('');
+    return '<tr>' +
+        '<td><input type="text" class="bd-name med" value="' + esc(name || '') + '"></td>' +
+        '<td><input type="text" class="bd-amps short" value="' + esc(amps != null ? amps : '') + '"></td>' +
+        '<td><select class="bd-curve">' + curveOpts + '</select></td>' +
+        '<td><input type="text" class="bd-inrush short" value="' + esc(inrush != null ? inrush : '5') + '"></td>' +
+        '<td><button class="btn danger" onclick="this.closest(\'tr\').remove()">Del</button></td>' +
+        '</tr>';
+}
+
+function addBreakerDef() {
+    document.getElementById('breakerDefBody').insertAdjacentHTML(
+        'beforeend', breakerDefRow('', '', 'B', 5));
+}
+
 function readSettings() {
     var settings = {};
     document.querySelectorAll('.s-field').forEach(function(el) {
@@ -903,6 +992,16 @@ function readSettings() {
         var factor = row.querySelector('.pd-factor').value.trim();
         if (name) probes.push({Name: name, Factor: factor});
     });
+    // Breaker definitions
+    var breakers = [];
+    document.querySelectorAll('#breakerDefBody tr').forEach(function(row) {
+        var name = row.querySelector('.bd-name').value.trim();
+        var amps = parseInt(row.querySelector('.bd-amps').value);
+        var curve = row.querySelector('.bd-curve').value;
+        var inrush = parseFloat(row.querySelector('.bd-inrush').value);
+        if (name && !isNaN(amps)) breakers.push({name: name, amps: amps, curve: curve, inrush_factor: isNaN(inrush) ? 5.0 : inrush});
+    });
+
     var mapped = {
         device_name: settings.DeviceName || '',
         sample_time: parseFloat(settings.SampleTime) || 1,
@@ -910,18 +1009,34 @@ function readSettings() {
         voltage_scale: parseFloat(settings.VoltageScale) || 354,
         price_per_kwh: parseFloat(settings.Price) || 0.1,
         region: settings.Region || 'nb-NO',
-        mqtt_server: settings.MqttServer || '',
+        mqtt: {server: settings.MqttServer || '', topic: settings.MqttTopic || 'powermeter'},
         auth: {username: settings.UserName || '', password: settings.Password || ''},
-        probe_types: probes.map(function(p) { return {name: p.name, scale: parseFloat(p.scale) || 0}; })
+        probe_types: probes.map(function(p) { return {name: p.Name, scale: parseFloat(p.Factor) || 0}; }),
+        breaker_types: breakers
     };
     return mapped;
+}
+
+function calcVoltageScale() {
+    var measured = parseFloat(document.getElementById('measuredVoltage').value);
+    if (isNaN(measured) || measured <= 0) { alert('Enter a valid measured voltage'); return; }
+    fetch('/instant').then(function(r) { return r.json(); }).then(function(data) {
+        var readings = data.Readings || data.readings || [];
+        // Find the highest-voltage reading as reference (main feed)
+        var ref = readings.reduce(function(best, r) { return (r.volts > (best ? best.volts : 0)) ? r : best; }, null);
+        if (!ref || !ref.volts) { alert('No voltage reading available — wait for a reading and try again'); return; }
+        var currentScale = parseFloat(document.querySelector('.s-field[data-key="VoltageScale"]').value) || config.voltage_scale;
+        var newScale = currentScale * (measured / ref.volts);
+        document.querySelector('.s-field[data-key="VoltageScale"]').value = Math.round(newScale * 100) / 100;
+        flashMsg('settingsMsg', 'Scale updated to ' + Math.round(newScale * 100) / 100 + ' (measured ' + measured + 'V / reading ' + ref.volts.toFixed(1) + 'V) — click Save to apply');
+    }).catch(function(e) { alert('Error fetching readings: ' + e.message); });
 }
 
 function saveSettings() {
     var settings = readSettings();
     if (!settings) return;
 
-    var oldPort = config ? config.port : '3000';
+    var oldPort = config ? parseInt(config.port) : 3000;
     fetch('/probeDef', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
@@ -929,10 +1044,11 @@ function saveSettings() {
     }).then(function(r) { return r.json(); }).then(function(data) {
         if (data.ok) {
             flashMsg('settingsMsg', 'Settings saved');
-            if (settings.Port !== oldPort) {
+            var newPort = parseInt(settings.port);
+            if (newPort !== oldPort) {
                 var loc = window.location;
-                var port = settings.Port !== '80' ? ':' + settings.Port : '';
-                window.location = loc.protocol + '//' + loc.hostname + port + loc.pathname;
+                var portStr = newPort !== 80 ? ':' + newPort : '';
+                window.location.href = loc.protocol + '//' + loc.hostname + portStr + loc.pathname;
             } else {
                 setTimeout(function() { loadConfig(); }, 500);
             }
@@ -959,63 +1075,23 @@ function restartDevice() {
 // SECTION 5: IMPORT / EXPORT
 // ============================================================================
 function exportJSON() {
-    window.location = '/config?file=1';
-}
-
-function exportTOML() {
     if (!config) { alert('Config not loaded yet.'); return; }
-    var lines = ['# PiPowerMeter Configuration', '# Exported: ' + new Date().toISOString(), ''];
-    var cfg = config;
-
-    lines.push('[Configuration]');
-    var keys = ['DeviceName','SampleTime','Port','Price','VoltageScale','UserName','Password',
-                'MqttServer','MqttOptions','Text','Twilio','TwilioSID','TwilioAuthToken','BackupDB','Region'];
-    keys.forEach(function(k) {
-        var v = cfg[k];
-        if (v === undefined || v === null) v = '';
-        lines.push(k + ' = "' + String(v).replace(/\\/g,'\\\\').replace(/"/g,'\\"') + '"');
-    });
-    lines.push('');
-
-    lines.push('# CT Sensor Definitions');
-    config.probe_types.forEach(function(p) {
-        lines.push('[[Probes]]');
-        lines.push('Name = "' + p.name + '"');
-        lines.push('Factor = "' + p.scale + '"');
-        lines.push('');
-    });
-
-    lines.push('# Circuits');
-    config.circuits.forEach(function(c) {
-        lines.push('[[Circuits]]');
-        lines.push('id = ' + (c.id || 0));
-        lines.push('Name = "' + String(c.name || '').replace(/"/g,'\\"') + '"');
-        lines.push('Description = "' + String(c.description || '').replace(/"/g,'\\"') + '"');
-        lines.push('Enabled = ' + (c.enabled ? 1 : 0));
-        lines.push('IsMain = ' + (c.is_main ? 1 : 0));
-        if (c.probes) {
-            c.probes.forEach(function(p) {
-                lines.push('  [[Circuits.Probes]]');
-                lines.push('  id = ' + (p.id || 0));
-                lines.push('  Type = "' + (p.type || '') + '"');
-                lines.push('  Board = ' + (p.board || 0));
-                lines.push('  CurrentChannel = ' + (p.current_channel || 0));
-                lines.push('  VoltageChannel = ' + (p.voltage_channel || 0));
-                lines.push('  Breaker = ' + (p.breaker || 0));
-                lines.push('  Alert = "' + (p.alert || '') + '"');
-                lines.push('  SourceType = ' + (p.source_type || 0));
-            });
-        }
-        lines.push('');
-    });
-
-    var blob = new Blob([lines.join('\n')], {type: 'text/plain'});
+    // Strip display-only fields that are not part of the stored config
+    var exportKeys = ['port','device_name','sample_time','voltage_scale','buffer_maxlen',
+                      'price_per_kwh','region','auth','timescaledb','mqtt','probe_types',
+                      'breaker_types','circuits'];
+    var out = {};
+    exportKeys.forEach(function(k) { if (config[k] !== undefined) out[k] = config[k]; });
+    // Rebuild mqtt as {server:...} from mqtt_server display field
+    if (config.mqtt_server !== undefined && !out.mqtt) out.mqtt = {server: config.mqtt_server};
+    var blob = new Blob([JSON.stringify(out, null, 2)], {type: 'application/json'});
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'config.json';
+    a.download = 'powermeter-config.json';
     a.click();
     URL.revokeObjectURL(a.href);
 }
+
 
 function importFile(event) {
     var file = event.target.files[0];
@@ -1050,35 +1126,28 @@ function doImport(text) {
         }
     }
 
-    // Normalize: we need {Configuration, Probes, Circuits}
-    // Handle both raw config and {PiPowerMeterConfig: {Configuration: ...}} wrapper
+    // Normalize legacy wrapped format from old Node.js server
     if (parsed.PiPowerMeterConfig) parsed = parsed.PiPowerMeterConfig.Configuration || parsed.PiPowerMeterConfig;
-    if (!parsed.circuits && !parsed.probe_types) {
-        flashMsg('importMsg', 'Invalid config: no Circuits or Configuration found', true);
+    // Normalize capitalized keys from old TOML exports (Circuits → circuits, etc.)
+    if (parsed.Circuits && !parsed.circuits) parsed.circuits = parsed.Circuits;
+    if (parsed.probe_types === undefined && parsed.Probes) parsed.probe_types = parsed.Probes;
+    if (!parsed.circuits && !parsed.probe_types && !parsed.port && !parsed.voltage_scale) {
+        flashMsg('importMsg', 'Invalid config: could not find any recognisable fields', true);
         return;
     }
 
     if (!confirm('Import this configuration? This will overwrite all circuits, probes, and settings.')) return;
 
-    // Build the restoreconfig payload
-    var payload = {
-        PiPowerMeterConfig: {
-            Date: new Date().toString(),
-            Configuration: parsed
-        }
-    };
-
-    var body = encodeObj(payload);
     fetch('/restoreconfig', {
         method: 'POST',
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        body: body
-    }).then(function(r) { return r.text(); }).then(function(text) {
-        if (text === 'success') {
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(parsed)
+    }).then(function(r) { return r.json(); }).then(function(data) {
+        if (data.ok) {
             flashMsg('importMsg', 'Configuration imported successfully');
             setTimeout(function() { loadConfig(); refresh(); }, 1000);
         } else {
-            flashMsg('importMsg', 'Error: ' + text, true);
+            flashMsg('importMsg', 'Error importing config', true);
         }
     }).catch(function(e) { flashMsg('importMsg', 'Error: ' + e.message, true); });
 }
@@ -1235,6 +1304,133 @@ loadConfig().then(function() {
     refresh();
     scheduleRefresh();
 });
+
+// ============================================================================
+// WAVEFORM CAPTURE + DISPLAY
+// ============================================================================
+function showWaveform(circuitId, name) {
+    var modal = document.getElementById('waveModal');
+    var canvas = document.getElementById('waveCanvas');
+    var ctx = canvas.getContext('2d');
+    modal.classList.add('open');
+    document.getElementById('waveTitle').textContent = 'Waveform — ' + name + ' (circuit ' + circuitId + ')';
+    document.getElementById('waveInfo').textContent = 'Fetching… (takes ~3 s while polling loop yields)';
+    document.getElementById('waveError').textContent = '';
+
+    // Clear canvas with loading indicator
+    canvas.width = canvas.offsetWidth || 700;
+    canvas.height = 220;
+    ctx.fillStyle = '#0d1117';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#555';
+    ctx.font = '12px monospace';
+    ctx.fillText('Capturing waveform…', 20, 114);
+
+    fetch('/waveform?circuitId=' + circuitId + '&maxSamples=300')
+        .then(function(r) {
+            if (!r.ok) return r.json().then(function(e) { throw new Error(e.detail || r.status); });
+            return r.json();
+        })
+        .then(function(d) {
+            document.getElementById('waveInfo').textContent =
+                d.n_samples + ' samples @ ' + d.sample_rate_hz.toFixed(0) + ' Hz  ·  ' +
+                'd t=' + ((d.ts_ns[d.ts_ns.length-1] - d.ts_ns[0]) / 1e6).toFixed(1) + ' ms  ·  ' +
+                '~' + (d.sample_rate_hz / 50).toFixed(1) + ' samples/cycle';
+            drawWaveform(canvas, d.i_phys, d.v_phys, d.ts_ns);
+        })
+        .catch(function(e) {
+            document.getElementById('waveInfo').textContent = '';
+            document.getElementById('waveError').textContent = 'Error: ' + e.message;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        });
+}
+
+function closeWaveform() {
+    document.getElementById('waveModal').classList.remove('open');
+}
+
+function drawWaveform(canvas, iPhys, vPhys, tsNs) {
+    // Sync canvas pixel size to CSS size
+    canvas.width  = canvas.offsetWidth  || 700;
+    canvas.height = canvas.offsetHeight || 220;
+    var W = canvas.width, H = canvas.height;
+    var pad = { top: 18, bottom: 22, left: 46, right: 46 };
+    var pw = W - pad.left - pad.right;   // plot width
+    var ph = H - pad.top  - pad.bottom;  // plot height
+
+    var ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#0d1117';
+    ctx.fillRect(0, 0, W, H);
+
+    var n = iPhys.length;
+    if (n < 2) return;
+
+    // Compute ranges with symmetric zero axis
+    var iMax = Math.max(...iPhys.map(Math.abs)) * 1.15 || 1;
+    var vMax = Math.max(...vPhys.map(Math.abs)) * 1.15 || 1;
+
+    function xPx(k)    { return pad.left + (k / (n - 1)) * pw; }
+    function iPx(val)  { return pad.top  + ph * (0.5 - val / (2 * iMax)); }
+    function vPx(val)  { return pad.top  + ph * (0.5 - val / (2 * vMax)); }
+
+    // Grid lines & zero lines
+    ctx.strokeStyle = '#1e2a3a';
+    ctx.lineWidth = 1;
+    [0.25, 0.5, 0.75].forEach(function(f) {
+        var y = pad.top + f * ph;
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(pad.left + pw, y); ctx.stroke();
+    });
+    ctx.strokeStyle = '#2a3a4a';
+    ctx.beginPath(); ctx.moveTo(pad.left, pad.top + ph/2); ctx.lineTo(pad.left + pw, pad.top + ph/2); ctx.stroke();
+
+    // Voltage waveform (cyan)
+    ctx.strokeStyle = '#00d4ff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    vPhys.forEach(function(v, k) {
+        k === 0 ? ctx.moveTo(xPx(k), vPx(v)) : ctx.lineTo(xPx(k), vPx(v));
+    });
+    ctx.stroke();
+
+    // Current waveform (orange)
+    ctx.strokeStyle = '#ffb347';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    iPhys.forEach(function(v, k) {
+        k === 0 ? ctx.moveTo(xPx(k), iPx(v)) : ctx.lineTo(xPx(k), iPx(v));
+    });
+    ctx.stroke();
+
+    // Axis labels
+    ctx.font = '10px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#00d4ff';
+    ctx.fillText('+' + vMax.toFixed(0) + 'V', pad.left - 2, pad.top + 4);
+    ctx.fillText('-' + vMax.toFixed(0) + 'V', pad.left - 2, pad.top + ph + 4);
+    ctx.fillStyle = '#ffb347';
+    ctx.textAlign = 'left';
+    ctx.fillText('+' + iMax.toFixed(2) + 'A', pad.left + pw + 3, pad.top + 4);
+    ctx.fillText('-' + iMax.toFixed(2) + 'A', pad.left + pw + 3, pad.top + ph + 4);
+
+    // X-axis time labels
+    var dtMs = (tsNs[n-1] - tsNs[0]) / 1e6;
+    ctx.fillStyle = '#666';
+    ctx.textAlign = 'center';
+    [0, 0.25, 0.5, 0.75, 1].forEach(function(f) {
+        var x = pad.left + f * pw;
+        var t = (f * dtMs).toFixed(1);
+        ctx.fillText(t + 'ms', x, H - 4);
+    });
+}
+
+// Close modal on backdrop click or Escape key
+document.getElementById('waveModal').addEventListener('click', function(e) {
+    if (e.target === this) closeWaveform();
+});
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') closeWaveform();
+});
+
 </script>
 </body>
 </html>

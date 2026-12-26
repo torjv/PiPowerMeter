@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 """
-Mock hardware driver — returns synthetic readings for dev/test off-Pi.
+Mock hardware driver â€” returns synthetic readings for dev/test off-Pi.
 Activated with POWERMETER_MOCK=1 environment variable.
 Implements the same interface as CS5463.
 """
@@ -22,7 +22,7 @@ _t0 = time.monotonic()
 class MockHW:
     def __init__(self) -> None:
         self._circuit_index: int = 0
-        log.info("MockHW active — synthetic 230V / 4.5A / 0.98 PF readings")
+        log.info("MockHW active â€” synthetic 230V / 4.5A / 0.98 PF readings")
 
     def open(self, **kwargs) -> None:
         pass

@@ -146,6 +146,11 @@ The script will:
 
 The script will prompt you before making system changes.
 
+> **Note:** The `pip install` step may take **5–10 minutes** on the Raspberry Pi.
+> Some packages (pydantic-core, asyncpg) compile from source. The script uses
+> [piwheels.org](https://www.piwheels.org) pre-built ARM wheels where available
+> to speed this up. You will see compilation output — this is normal.
+
 ---
 
 ## Step 5 — Start the Service
@@ -249,6 +254,11 @@ sudo reboot
 ```
 
 ### Cannot connect to TimescaleDB
+
+The backend starts and serves readings even if TimescaleDB is unreachable.
+Readings queue in memory (up to ~70 minutes at 1 reading/sec) and flush when
+connectivity recovers. Check `GET /log` or `tail /home/pi/powermeter.log` for
+`readings queued` messages. `/power` and `/cumulative` return HTTP 503 until connected.
 
 ```bash
 # Test from the Pi:

@@ -23,7 +23,7 @@ Branch: `python-rewrite`
 - [x] **Step 9** -- Svelte `apiClient.ts` -- PUBLIC_API_URL env var (pending: apply on Pi)
 - [x] **Step 10** -- `systemd/powermeter.service`
 - [x] **Step 11** -- `migrate_config.py` -- old export JSON to new config.json
-- [ ] **Step 12** -- AGENTS.md updated for new architecture
+- [x] **Step 12** -- AGENTS.md updated for new architecture
 
 ---
 
@@ -38,10 +38,17 @@ Branch: `python-rewrite`
 
 ## Issues / Notes
 
-- File writes on Windows G: drive require `python3 <<PYEOF ... PYEOF` heredoc pattern
-  (Edit/Write tools get EPERM on this path; SSH to pi@powerpi avoids this entirely)
+- File writes on Windows G: drive: use **Write tool (local) → scp → ssh run** pattern.
+  SSHFS returns EPERM for Write tool, and heredocs via Bash may embed Windows-1252 bytes
+  (e.g. `0x97` em-dash) that cause `SyntaxError` in Python files on the Pi.
 - `spidev` / `RPi.GPIO` not available on dev machine; use `POWERMETER_MOCK=1`
 - cs5463.py register map is a direct port from cs5463.js -- verify timing on real Pi hardware
+- TimescaleDB is optional at startup: pool=None on failure, flush_loop retries every 30s,
+  /power and /cumulative return HTTP 503 until TSDB reconnects; /instant always works
+- configure.html transformed to use Python snake_case JSON API (not Node.js PascalCase form)
+  — transformation script stored in claude memory as fix_configure.py
+- /instant response includes `last_read_ts` (Unix timestamp float) per reading
+- All POST handlers use snake_case JSON body: circuit_id, probe_id, voltage_channel, source_type
 
 ---
 

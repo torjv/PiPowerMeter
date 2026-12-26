@@ -124,6 +124,8 @@ The script will:
 3. Install system packages (python3-dev, libpq-dev)
 4. Enable SPI in /boot/config.txt if needed
 5. Create /home/pi/.venv and install pip dependencies
+   *(may take 5-10 min — pydantic-core/asyncpg compile from source on ARM;
+   piwheels.org pre-built wheels used where available)*
 6. Smoke test on port 3002 with POWERMETER_MOCK=1
 7. Install and enable `powermeter-python.service`
 8. Optionally start Python backend on port 3001 for parallel testing
@@ -159,8 +161,12 @@ sudo apt-get install -y python3-dev python3-venv python3-pip libpq-dev git
 python3 -m venv /home/pi/.venv
 source /home/pi/.venv/bin/activate
 cd /home/pi/app/python
-pip install -r requirements.txt
+pip install --extra-index-url https://www.piwheels.org/simple --prefer-binary \
+    -r requirements.txt
 ```
+
+> Compilation (pydantic-core Rust, asyncpg C) takes 5-10 min on Pi ARM.
+> piwheels provides pre-built wheels for many packages.
 
 If RPi.GPIO/spidev fail to build:
 ```bash
@@ -235,6 +241,9 @@ npm run build
 
 ## 8. Verification
 
+Note: configure.html uses the Python snake_case JSON API directly. It has been
+transformed from the Node.js version and is **not** compatible with the old backend.
+
 ```bash
 curl http://PI_IP:3000/instant
 curl http://PI_IP:3000/state
@@ -263,7 +272,20 @@ POWERMETER_MOCK=1 /home/pi/.venv/bin/uvicorn app.main:app --port 3002
 grep spi /boot/config.txt   # add dtparam=spi=on if missing, then reboot
 ```
 
-### TimescaleDB connection refused
+### TimescaleDB connection refused or unavailable
+
+The backend starts without TSDB and queues readings in memory:
+- Ring buffer holds 50k entries (~70 min at 1 reading/sec per enabled circuit)
+- `flush_loop` retries connection every 30 seconds
+- `/power` and `/cumulative` return HTTP 503 until TSDB connects
+- `/instant` and `/state` always work from in-memory state
+
+Check log for progress:
+```bash
+grep -E 'TimescaleDB|readings queued|flush' /home/pi/powermeter.log | tail -20
+```
+
+Network check:
 ```bash
 nc -zv YOUR_SERVER_IP 5432
 sudo ufw allow from 192.168.2.0/24 to any port 5432
@@ -315,7 +337,7 @@ sudo systemctl restart powermeter-python
       system.py         /log /restart /update
   config.json           All configuration (edit this)
   requirements.txt      Python dependencies
-  setup.sh              Automated installer
+  setup.sh              Automated installer (use --prefer-binary + piwheels)
   SETUP.md              This file
   systemd/
     powermeter-python.service
