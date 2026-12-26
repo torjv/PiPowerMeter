@@ -74,6 +74,10 @@ _MUX_PINS = [17, 18, 27, 22, 23, 14, 3]  # channel0-3 (bits 0-3), board0-2 (bits
 # Voltage channel select pins (V2.5 board: 2-bit select)
 _VCHAN_PINS = [4, 15]  # VS-A / voltage0 (bit0), VS-B / voltage1 (bit1)
 
+# Mux disable pin (physical 3, SDA1 with a pull-up): HIGH = all inputs off.
+# Must be driven LOW or every circuit reads about 0 V.
+_MUX_DISABLE_PIN = 2
+
 # CS5463 hardware reset pin (active-low, 10kΩ pullup to 3.3V on V2.5 board)
 _RESET_PIN = 25  # BCM25 → X1.GPIO25 → IC3.RESET
 
@@ -132,6 +136,7 @@ class CS5463:
         GPIO.setwarnings(False)  # suppress "channel already in use" on restart
         for pin in _MUX_PINS + _VCHAN_PINS:
             GPIO.setup(pin, GPIO.OUT, initial=GPIO.LOW)
+        GPIO.setup(_MUX_DISABLE_PIN, GPIO.OUT, initial=GPIO.LOW)
         # Hardware reset pulse: drive RESET LOW then HIGH (matches cs5463.js DigitalPulse)
         GPIO.setup(_RESET_PIN, GPIO.OUT, initial=GPIO.HIGH)
         GPIO.output(_RESET_PIN, GPIO.LOW)
@@ -160,10 +165,12 @@ class CS5463:
     def set_circuit(self, board: int, current_ch: int, voltage_ch: int) -> None:
         """Select mux channel (board + current input) and voltage input."""
         mux_addr = board * 16 + current_ch
+        GPIO.output(_MUX_DISABLE_PIN, GPIO.HIGH)  # off while switching (matches cs5463.js)
         for bit, pin in enumerate(_MUX_PINS):
             GPIO.output(pin, GPIO.HIGH if (mux_addr >> bit) & 1 else GPIO.LOW)
         for bit, pin in enumerate(_VCHAN_PINS):
             GPIO.output(pin, GPIO.HIGH if (voltage_ch >> bit) & 1 else GPIO.LOW)
+        GPIO.output(_MUX_DISABLE_PIN, GPIO.LOW)
         # Brief settling time after mux switch
         time.sleep(0.005)
 
