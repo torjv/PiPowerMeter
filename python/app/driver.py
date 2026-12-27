@@ -275,38 +275,49 @@ async def capture_waveform(
     return result
 
 
-async def flush_loop(buf: ReadingBuffer, pool, dsn: str) -> None:
+# Save in chunks, so a long backlog makes progress even on a slow connection
+_FLUSH_CHUNK = 2_000
+
+
+async def flush_pending(buf: ReadingBuffer, pool) -> int:
+    """Save all unsaved readings; returns how many were saved."""
+    from . import timescaledb as tsdb
+    pending = await buf.get_unflushed()
+    for start in range(0, len(pending), _FLUSH_CHUNK):
+        chunk = pending[start:start + _FLUSH_CHUNK]
+        rows = [
+            {"time": r.time, "circuit_id": r.circuit_id,
+             "i": r.i, "v": r.v, "p": r.p, "q": r.q, "pf": r.pf,
+             "f": r.f, "p_raw": r.p_raw, "i_raw": r.i_raw, "q_raw": r.q_raw}
+            for r in chunk
+        ]
+        await tsdb.flush_batch(pool, rows)
+        await buf.mark_flushed(chunk)
+    return len(pending)
+
+
+async def flush_loop(buf: ReadingBuffer, app_state, dsn: str) -> None:
+    """Save readings every 30 s. app_state.tsdb_pool is replaced on reconnect."""
     from . import timescaledb as tsdb
     log.info("Flush loop started (30s interval)")
+    last_saved = time.monotonic()
     while True:
         await asyncio.sleep(30)
-
-        # Try to (re)connect if we have no pool
-        if pool is None:
-            try:
-                pool = await tsdb.init_pool(dsn)
-                log.info("TimescaleDB connection established")
-            except Exception as exc:
-                log.warning("TimescaleDB not reachable, %d readings queued: %s",
-                            buf.unflushed_count(), exc)
-                continue
-
-        pending = await buf.get_unflushed()
-        if not pending:
-            continue
         try:
-            rows = [
-                {"time": r.time, "circuit_id": r.circuit_id,
-                 "i": r.i, "v": r.v, "p": r.p, "q": r.q, "pf": r.pf,
-                 "f": r.f, "p_raw": r.p_raw, "i_raw": r.i_raw, "q_raw": r.q_raw}
-                for r in pending
-            ]
-            await tsdb.flush_batch(pool, rows)
-            await buf.mark_flushed(pending)
-            log.debug("Flushed %d readings to TimescaleDB", len(pending))
+            if app_state.tsdb_pool is None:
+                app_state.tsdb_pool = await tsdb.init_pool(dsn)
+                log.info("TimescaleDB connection established")
+            count = await flush_pending(buf, app_state.tsdb_pool)
+            if count > 1_000:
+                log.info("Saved a backlog of %d readings", count)
+            last_saved = time.monotonic()
         except Exception as exc:
-            pool = None  # force reconnect next cycle
+            pool, app_state.tsdb_pool = app_state.tsdb_pool, None
+            if pool is not None:
+                pool.terminate()  # reconnect next cycle
             count = buf.unflushed_count()
-            log.warning("TSDB flush failed (%d queued): %s", count, exc)
+            log.warning("Readings not saved for %d min, %d queued: %s",
+                        (time.monotonic() - last_saved) / 60, count,
+                        str(exc) or type(exc).__name__)
             if count > 10_000:
                 log.error("TSDB unreachable -- %d readings queued, oldest will drop", count)

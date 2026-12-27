@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from .config import load_config
-from .driver import DriverState, ReadingBuffer, polling_loop, flush_loop
+from .driver import DriverState, ReadingBuffer, polling_loop, flush_loop, flush_pending
 from . import timescaledb as tsdb
 
 logging.basicConfig(
@@ -58,7 +58,7 @@ async def lifespan(app: FastAPI):
 
     tasks = [
         asyncio.create_task(polling_loop(state, hw, buf, cfg)),
-        asyncio.create_task(flush_loop(buf, pool, cfg.timescaledb.dsn)),
+        asyncio.create_task(flush_loop(buf, app.state, cfg.timescaledb.dsn)),
     ]
 
     log.info("PiPowerMeter Python backend started")
@@ -73,8 +73,12 @@ async def lifespan(app: FastAPI):
     except Exception:
         pass
     hw.close()
-    if pool:
-        await pool.close()
+    pool = app.state.tsdb_pool
+    if pool is not None:
+        try:
+            await asyncio.wait({asyncio.ensure_future(flush_pending(buf, pool))}, timeout=20)
+        finally:
+            pool.terminate()
     log.info("Shutdown complete")
 
 

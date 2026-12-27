@@ -39,8 +39,46 @@ CREATE INDEX IF NOT EXISTS readings_circuit_time ON readings (circuit_id, time D
 
 _INSERT = """
 INSERT INTO readings (time, circuit_id, i, v, p, q, pf, f, p_raw, i_raw, q_raw)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+SELECT $1::timestamptz, $2::int,
+       $3::float8, $4::float8, $5::float8, $6::float8, $7::float8,
+       $8::float8, $9::float8, $10::float8, $11::float8
+WHERE NOT EXISTS (
+    SELECT 1 FROM readings WHERE circuit_id = $2::int AND time = $1::timestamptz
+)
 """
+# NOT EXISTS: a save that timed out may still have reached the database, and is
+# then sent again.
+
+# Upper limit for one round trip to the database. Without it a connection that
+# dies silently (Wi-Fi dropout) is waited on forever and nothing more is saved.
+DB_TIMEOUT_S = 60.0
+
+
+async def run_bounded(pool: asyncpg.Pool, coro, timeout: float = DB_TIMEOUT_S):
+    """Await coro, but terminate the pool and raise if it takes too long.
+
+    asyncio.wait_for() is not enough: on cancellation asyncpg waits for the
+    dead connection while releasing it, so wait_for() would hang as well.
+    """
+    task = asyncio.ensure_future(coro)
+    try:
+        done, _ = await asyncio.wait({task}, timeout=timeout)
+    except asyncio.CancelledError:
+        task.add_done_callback(_ignore_result)
+        pool.terminate()
+        task.cancel()
+        raise
+    if done:
+        return task.result()
+    task.add_done_callback(_ignore_result)
+    pool.terminate()
+    task.cancel()
+    raise TimeoutError(f"no answer from the database in {timeout:.0f} s")
+
+
+def _ignore_result(task: asyncio.Future) -> None:
+    if not task.cancelled():
+        task.exception()
 
 
 # ---------------------------------------------------------------------------
@@ -48,7 +86,26 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 # ---------------------------------------------------------------------------
 
 async def init_pool(dsn: str) -> asyncpg.Pool:
-    pool = await asyncpg.create_pool(dsn, min_size=1, max_size=5)
+    pool = await asyncpg.create_pool(
+        dsn, min_size=1, max_size=5,
+        timeout=20, command_timeout=DB_TIMEOUT_S,
+        # Let the server probe the connection and clean up dead ones
+        server_settings={
+            "tcp_keepalives_idle": "60",
+            "tcp_keepalives_interval": "10",
+            "tcp_keepalives_count": "6",
+        },
+    )
+    try:
+        await run_bounded(pool, _prepare_schema(pool))
+    except BaseException:
+        pool.terminate()
+        raise
+    log.info("TimescaleDB pool ready")
+    return pool
+
+
+async def _prepare_schema(pool: asyncpg.Pool) -> None:
     async with pool.acquire() as conn:
         await conn.execute(_CREATE_TABLE)
         try:
@@ -56,8 +113,6 @@ async def init_pool(dsn: str) -> asyncpg.Pool:
         except Exception:
             pass  # already a hypertable or TimescaleDB not installed
         await conn.execute(_CREATE_INDEX)
-    log.info("TimescaleDB pool ready")
-    return pool
 
 
 # ---------------------------------------------------------------------------
@@ -73,6 +128,10 @@ async def flush_batch(pool: asyncpg.Pool, rows: list[dict[str, Any]]) -> None:
         )
         for r in rows
     ]
+    await run_bounded(pool, _insert(pool, records))
+
+
+async def _insert(pool: asyncpg.Pool, records: list[tuple]) -> None:
     async with pool.acquire() as conn:
         await conn.executemany(_INSERT, records)
 
